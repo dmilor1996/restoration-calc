@@ -116,6 +116,59 @@ export function offsetLPolygon(values,edges=[]){
   return [[a,bottom],[0,bottom],[0,y],[a+c,y],[a+c,0],[a+c+d,0],[a+c+d,e],[a,e]].map(([x,y],i)=>({x,y,e:!!edges[i]?.e}));
 }
 
+// Choose alternating horizontal/vertical directions from the sketch, not from measured lengths.
+export function orthogonalDirections(pts) {
+  if (pts.length < 4 || pts.length % 2) return null;
+  const vectors = pts.map((p,i) => {
+    const q=pts[(i+1)%pts.length]; return {x:q.x-p.x,y:q.y-p.y};
+  });
+  const score = first => vectors.reduce((s,v,i) => s+Math.abs(v[(i+first)%2?'y':'x']),0);
+  const first=score(1)>score(0)?1:0;
+  const dirs=vectors.map((v,i)=>{
+    const axis=(i+first)%2?'y':'x'; return {axis,sign:Math.sign(v[axis]),length:Math.abs(v[axis])};
+  });
+  return dirs.every(d=>d.sign)?dirs:null;
+}
+
+// Preserve the outline's topology and measured lengths. Only unknown lengths
+// are estimated; if all constraints cannot close, return a rectangular sketch
+// with an explicit conflict rather than silently falling back to a slanted polygon.
+export function orthogonalGeometry(pts) {
+  const dirs=orthogonalDirections(pts);
+  if(!dirs)return {pts,valid:false,exact:false};
+  const measured=pts.map(p=>Number.isFinite(p.m)&&p.m>0?p.m:null);
+  const build = (lengths) => {
+    let x=pts[0].x,y=pts[0].y;
+    return pts.map((p,i)=>{const q={...p,x,y},d=dirs[i];if(d.axis==='x')x+=d.sign*lengths[i];else y+=d.sign*lengths[i];return q;});
+  };
+  const balance=(values) => {
+    const lengths=dirs.map((d,i)=>values[i]??d.length);
+    let exact=true;
+    for(const axis of ['x','y']){
+      const ids=dirs.map((d,i)=>d.axis===axis?i:-1).filter(i=>i>=0);
+      const missing=ids.filter(i=>values[i]===null);
+      if(missing.length>1)exact=false;
+      const residual=ids.reduce((s,i)=>s+dirs[i].sign*lengths[i],0);
+      if(Math.abs(residual)>1e-7){
+        const grow=missing.filter(i=>dirs[i].sign===-Math.sign(residual));
+        const shrink=missing.filter(i=>dirs[i].sign===Math.sign(residual));
+        const delta=Math.abs(residual);
+        if(grow.length){const sum=grow.reduce((s,i)=>s+lengths[i],0);for(const i of grow)lengths[i]+=delta*lengths[i]/sum;}
+        else if(shrink.length){const sum=shrink.reduce((s,i)=>s+lengths[i],0);if(sum<=delta)return null;for(const i of shrink)lengths[i]-=delta*lengths[i]/sum;}
+        else return null;
+      }
+    }
+    const out=build(lengths);
+    // Validate topology using the exact solver with every edge constrained.
+    const check=solveOrthogonalPolygon(out.map((p,i)=>({...p,m:lengths[i]})));
+    return check?{pts:out,valid:true,exact}:null;
+  };
+  const result=balance(measured);
+  if(result)return result;
+  const preview=balance(measured.map(()=>null));
+  return {pts:preview?.pts||pts,valid:false,exact:false};
+}
+
 export function solveOrthogonalPolygon(pts){
   if(pts.length<4)return null;
   const dirs=pts.map((p,i)=>{

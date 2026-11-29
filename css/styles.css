@@ -1075,3 +1075,12 @@ html.is-locked { overflow: hidden; }
   .fact .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fact .field--date { grid-column: 1 / -1; }
 }
+
+/* v11 — readable dimensions and corner numbers */
+.pe__mode { margin-bottom: 10px; }
+.pe__dim-badge rect { fill: var(--surface-2); stroke: var(--line); stroke-width: .8; }
+.pe__dim-badge text { font: 500 11px/1 var(--mono); fill: var(--text); }
+.pe__pt text { fill: var(--text); font-size: 10px; }
+.pe__pt.is-sel text, .pe__pt.is-close text { fill: var(--surface); }
+.pe__row-no { white-space: nowrap; padding-left: 0; font-size: 11px; }
+.pe__row { grid-template-columns: 58px minmax(0, 1fr) auto; }
