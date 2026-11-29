@@ -1,10 +1,10 @@
 // Офлайн-режим: сайт открывается без интернета (например, на выезде).
 // Стратегия: сначала сеть (чтобы обновления приходили сразу), при её отсутствии — сохранённая копия.
 
-const CACHE = 'rc-v9';
+const CACHE = 'rc-v10';
 const CORE = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=9', 'js/cost.js?v=9', 'js/diagram.js?v=9', 'js/calc.js?v=9', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js',
+  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=10', 'js/cost.js?v=10', 'js/diagram.js?v=10', 'js/calc.js?v=10', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
