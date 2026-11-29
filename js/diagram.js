@@ -1,7 +1,7 @@
 // Схема фигуры с нажимаемыми гранями и редактор «Своя форма» (рисование контура).
 
 import { html, useState, useEffect, useRef, useMemo } from './vendor/preact-htm.js';
-import { num, shapeOutline, shapeSides, faceArea, polyArea, measuredSideLength, measuredSideError, fitMeasuredPolygon, setPolyMeasurement, clearPolyMeasurements, fmtInt, fmtArea, fmtNum } from './calc.js?v=9';
+import { num, shapeOutline, shapeSides, faceArea, polyArea, measuredSideLength, measuredSideError, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, setPolyMeasurement, clearPolyMeasurements, fmtInt, fmtArea, fmtNum } from './calc.js?v=10';
 import { Icon, cleanNum } from './ui.js';
 
 const GHOST = {
@@ -89,6 +89,11 @@ export function Diagram({ item, onToggle }) {
 
 const EW = 640, EH = 460, EP = 64;
 
+const OFFSET_FIELDS = [
+  'Нижняя ширина (1–2)', 'Левая длина (2–3)', 'Смещение вправо', 
+  'Верхняя длина (5–6)', 'Правая ширина (6–7)', 'Смещение вниз',
+];
+const OFFSET_PREVIEW = ['40','90','20','180','60','10'];
 const PRESETS = [
   { label: 'Забежная ступень', pts: [[0, 415], [0, 0], [985, 0], [985, 110]] },
   { label: 'Г-образная', pts: [[0, 0], [2400, 0], [2400, 600], [600, 600], [600, 1800], [0, 1800]] },
@@ -134,7 +139,11 @@ function CommitNum({ value, onCommit, suffix, label, aria }) {
 
 export function PolyEditor({ item, title, onSave, onClose }) {
   const [sketch, setPts] = useState(() => (item.pts || []).map((p) => ({ x: num(p.x), y: num(p.y), e: !!p.e, ...(Number.isFinite(p.m) && p.m > 0 ? { m: p.m } : {}) })));
-  const pts = useMemo(() => fitMeasuredPolygon(sketch), [sketch]);
+  const [offsetDims, setOffsetDims] = useState(() => Array.isArray(item.pts?.[0]?.offsetDims) && item.pts[0].offsetDims.length === 6 ? [...item.pts[0].offsetDims] : null);
+  const offsetMode = offsetDims !== null;
+  const offsetExact = useMemo(() => offsetMode ? offsetLPolygon(offsetDims, sketch) : null, [offsetDims, sketch]);
+  const orthogonal = useMemo(() => !offsetMode ? solveOrthogonalPolygon(sketch) : null, [offsetMode, sketch]);
+  const pts = useMemo(() => offsetMode ? (offsetExact || offsetLPolygon(OFFSET_PREVIEW, sketch)) : (orthogonal || fitMeasuredPolygon(sketch)), [sketch, offsetMode, offsetExact, orthogonal]);
   const [sel, setSel] = useState(null);
   const [hi, setHi] = useState(null);
   const [snap, setSnap] = useState(10);
@@ -160,7 +169,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
   const hasMeasures = pts.some((p) => Number.isFinite(p.m) && p.m > 0);
   const mismatch = measuredSideError(pts);
   const S = pts.map((p) => toS(view, p));
-  const area = n >= 3 ? Math.abs(polyArea(pts)) / 1e6 : 0;
+  const area = n >= 3 && (!offsetMode || offsetExact) ? Math.abs(polyArea(pts)) / 1e6 : 0;
   const sign = Math.sign(polyArea(S.map(([x, y]) => ({ x, y })))) || 1;
   const sides = n >= 2 ? pts.map((p, i) => {
     const q = pts[(i + 1) % n], a = S[i], b = S[(i + 1) % n];
@@ -171,7 +180,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
       nx: (sign * dy) / px, ny: (sign * -dx) / px, angle: labelAngle(dx, dy),
     };
   }).filter((sd) => n >= 3 || sd.i === 0) : [];
-  const perimeter = n >= 3 ? sides.reduce((s, sd) => s + sd.len, 0) : 0;
+  const perimeter = n >= 3 && (!offsetMode || offsetExact) ? sides.reduce((s, sd) => s + sd.len, 0) : 0;
 
   // Сетка
   const gridStep = [10, 50, 100, 250, 500, 1000, 2500].find((g) => g * view.s >= 22) || 5000;
@@ -192,6 +201,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
   const onVertexDown = (i) => (e) => {
     e.stopPropagation();
     e.preventDefault();
+    if (offsetMode) return;
     if (drawing && i === 0 && n >= 3) { finishDrawing(); return; }
     svgRef.current.setPointerCapture?.(e.pointerId);
     drag.current = { i, view, base: pts };
@@ -232,21 +242,24 @@ export function PolyEditor({ item, title, onSave, onClose }) {
   };
   const removeSel = () => { setPts(clearPolyMeasurements(pts, [(sel - 1 + n) % n]).filter((_, j) => j !== sel)); setSel(null); };
   const applyPreset = (preset) => {
+    setOffsetDims(null);
     setPts(preset.pts.map(([x, y]) => ({ x, y, e: false })));
     setDrawing(false);
     setSel(null);
   };
-  const clear = () => { setPts([]); setSel(null); room.current = null; setDrawing(true); };
+  const applyOffset = () => { setOffsetDims(Array(6).fill('')); setPts(offsetLPolygon(OFFSET_PREVIEW)); setDrawing(false); setSel(null); };
+  const clear = () => { setOffsetDims(null); setPts([]); setSel(null); room.current = null; setDrawing(true); };
   const setCoord = (key) => (v) => setPts((ps) => fitMeasuredPolygon(ps).map((p, j) => (j === sel ? { ...p, [key]: v } : p)));
   const toggleEdge = (i) => setPts((ps) => ps.map((p, j) => (j === i ? { ...p, e: !p.e } : p)));
   const allOn = n >= 3 && pts.every((p) => p.e);
 
   const save = () => {
     const minx = Math.min(...pts.map((p) => p.x)), miny = Math.min(...pts.map((p) => p.y));
-    onSave(pts.map((p) => ({ x: Math.round((p.x - minx) * 10) / 10, y: Math.round((p.y - miny) * 10) / 10, e: !!p.e, ...(Number.isFinite(p.m) && p.m > 0 ? { m: p.m } : {}) })));
+    if (offsetMode && !offsetExact) return;
+    onSave(pts.map((p, i) => ({ x: Math.round((p.x - minx) * 10) / 10, y: Math.round((p.y - miny) * 10) / 10, e: !!p.e, ...(Number.isFinite(p.m) && p.m > 0 ? { m: p.m } : {}), ...(offsetMode && i === 0 ? { offsetDims: [...offsetDims] } : {}) })));
   };
 
-  const hint = drawing
+  const hint = offsetMode ? 'Шесть размеров в сантиметрах. Остальные стороны вычисляются автоматически.' : drawing
     ? (n < 3 ? 'Нажимайте на поле, чтобы поставить углы фигуры по порядку' : 'Продолжайте ставить углы или нажмите «Готово» — фигура замкнётся')
     : 'Тяните углы, «+» добавляет угол на стороне. Вводите замеры в списке сторон';
 
@@ -263,6 +276,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
             <div class="chips chips--scroll">
               <span class="chips__label">Заготовка</span>
               <button type="button" class=${'chip' + (drawing ? ' is-on' : '')} onClick=${clear}>С нуля</button>
+              <button type="button" class=${'chip' + (offsetMode ? ' is-on' : '')} onClick=${applyOffset}>Г-образная со смещением</button>
               ${PRESETS.map((p) => html`<button type="button" class="chip" onClick=${() => applyPreset(p)}>${p.label}</button>`)}
             </div>
 
@@ -275,16 +289,17 @@ export function PolyEditor({ item, title, onSave, onClose }) {
               ${sides.map((sd) => html`
                 <line class=${'pe__side' + (sd.on ? ' is-on' : '') + (hi === sd.i ? ' is-hi' : '')}
                   x1=${sd.a[0]} y1=${sd.a[1]} x2=${sd.b[0]} y2=${sd.b[1]} />`)}
-              ${sides.map((sd) => (sd.px > 34 ? html`
+              ${(!offsetMode || offsetExact) ? sides.map((sd) => (sd.px > 34 ? html`
                 <text class=${'pe__len' + (sd.on ? ' is-on' : '')} x=${sd.mx + sd.nx * 15} y=${sd.my + sd.ny * 15}
                   text-anchor="middle" dominant-baseline="central"
-                  transform="rotate(${sd.angle} ${sd.mx + sd.nx * 15} ${sd.my + sd.ny * 15})">${fmtInt(sd.len)}</text>` : null))}
-              ${!drawing && n >= 3 ? sides.map((sd) => (sd.px > 46 ? html`
+                  transform="rotate(${sd.angle} ${sd.mx + sd.nx * 15} ${sd.my + sd.ny * 15})">${fmtInt(sd.len)}</text>` : null)) : null}
+              ${!offsetMode && !drawing && n >= 3 ? sides.map((sd) => (sd.px > 46 ? html`
                 <g class="pe__add" onPointerDown=${(e) => { e.stopPropagation(); insertAfter(sd.i); }}>
                   <circle cx=${sd.mx} cy=${sd.my} r="16" fill="transparent" />
                   <circle class="pe__add-dot" cx=${sd.mx} cy=${sd.my} r="8" />
                   <path d="M${sd.mx - 4} ${sd.my}h8M${sd.mx} ${sd.my - 4}v8" />
                 </g>` : null)) : null}
+              ${offsetMode ? html`<g stroke="currentColor" stroke-dasharray="4 3" fill="none"><path d=${'M'+S[7][0]+' '+(S[3][1]-22)+'H'+S[3][0]}/><path d=${'M'+(S[3][0]+25)+' '+S[3][1]+'V'+S[7][1]}/></g><g class="pe__len"><text x=${(S[7][0]+S[3][0])/2} y=${S[3][1]-26} text-anchor="middle">C${offsetExact ? ' '+fmtInt(num(offsetDims[2])*10) : ''}</text><text x=${S[3][0]+30} y=${(S[3][1]+S[7][1])/2}>F${offsetExact ? ' '+fmtInt(num(offsetDims[5])*10) : ''}</text></g>` : null}
               ${S.map(([x, y], i) => html`
                 <g class=${'pe__pt' + (sel === i ? ' is-sel' : '') + (drawing && i === 0 && n >= 3 ? ' is-close' : '')}
                   onPointerDown=${onVertexDown(i)}>
@@ -296,7 +311,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
 
             <p class="pe__hint">${hint}<i>Клетка — ${fmtInt(gridStep)} мм</i></p>
 
-            <div class="pe__tools">
+            ${!offsetMode ? html`<div class="pe__tools">
               <div class="chips">
                 <span class="chips__label">Шаг</span>
                 ${[10, 50, 100].map((v) => html`
@@ -304,7 +319,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
               </div>
               ${drawing && n >= 3 ? html`
                 <button type="button" class="btn btn--primary btn--sm" onClick=${finishDrawing}>${Icon.check()}<span>Замкнуть</span></button>` : null}
-            </div>
+            </div>` : null}
           </div>
 
           <div class="pe__aside">
@@ -318,12 +333,20 @@ export function PolyEditor({ item, title, onSave, onClose }) {
                 </div>
               </div>` : null}
 
+            ${offsetMode ? html`<div class="pe__list">
+              <span class="eyebrow">Исходные размеры · см</span>
+              ${OFFSET_FIELDS.map((label,i)=>html`<label class="field" key=${i}><span class="field__label">${label}${i===2?' (C)':i===5?' (F)':''}</span><span class="field__box">
+                <input type="text" inputmode="decimal" autocomplete="off" data-testid=${'offset-dim-'+i} aria-label=${label} value=${offsetDims[i]} onInput=${e=>{const v=cleanNum(e.currentTarget.value,true);setOffsetDims(ds=>ds.map((old,j)=>i===j?v:old));}}/><span class="field__suffix">см</span>
+              </span></label>`)}
+              ${!offsetExact ? html`<p class="pe__hint" role="status">Заполните шесть размеров. Смещение вниз должно быть меньше обеих вертикальных длин.</p>` : html`<p class="pe__hint">Все стороны рассчитаны. Ниже — длины в мм и выбор торцов.</p>`}
+            </div>` : null}
             <div class="pe__list-head">
               <span class="eyebrow">Стороны</span>
               ${n >= 3 ? html`
                 <button type="button" class="link-btn" onClick=${() => setPts((ps) => ps.map((p) => ({ ...p, e: !allOn })))}>${allOn ? 'Снять все торцы' : 'Все торцы'}</button>` : null}
             </div>
-            ${n >= 3 ? html`<p class="pe__hint">Замеры v9: введите длины в пустые поля. Серые числа ≈ — оценки по чертежу. Галочка означает сохранённый замер. Перетаскивание углов не меняет замеры; добавление или удаление угла сбрасывает замеры изменённых сторон.</p>
+            ${!offsetMode && n >= 3 ? html`<p class="pe__hint">Замеры v10: введите длины в пустые поля. Серые числа ≈ — оценки по чертежу. Галочка означает сохранённый замер. У прямоугольных контуров недостающие стороны вычисляются, если данных достаточно. Перетаскивание углов не меняет замеры; добавление или удаление угла сбрасывает замеры изменённых сторон.</p>
+              ${orthogonal ? html`<p class="pe__hint">Прямые углы сохранены; недостающие размеры вычислены.</p>` : null}
               ${hasMeasures ? html`<button type="button" class="link-btn" onClick=${() => setPts((ps) => clearPolyMeasurements(fitMeasuredPolygon(ps), ps.map((_, i) => i)))}>Сбросить замеры</button>` : null}
               ${mismatch > 2 ? html`<p class="pe__hint" role="status">Размеры не совпадают с контуром (до ${fmtNum(mismatch, 1)} мм). Проверьте форму; замеры не изменены.</p>` : null}` : null}
             ${n < 3 ? html`<p class="pe__empty">Выберите заготовку сверху или нарисуйте фигуру по углам.</p>` : html`
@@ -332,11 +355,11 @@ export function PolyEditor({ item, title, onSave, onClose }) {
                   <div class=${'pe__row' + (hi === sd.i ? ' is-hi' : '')} key=${sd.i}
                     onPointerEnter=${() => setHi(sd.i)} onPointerLeave=${() => setHi(null)}>
                     <span class="pe__row-no">${sd.i + 1}–${((sd.i + 1) % n) + 1}${sd.measured ? " ✓" : ""}</span>
-                    <label class="field field--commit"><span class="field__box">
+                    ${offsetMode ? html`<span>${offsetExact ? fmtInt(sd.len)+' мм' : '—'}</span>` : html`<label class="field field--commit"><span class="field__box">
                       <input type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next"
                         aria-label=${'Длина стороны ' + (sd.i + 1)} data-testid=${'poly-side-' + sd.i}
                         value=${sd.measured ? String(pts[sd.i].m) : ''}
-                        placeholder=${'≈ ' + fmtInt(sd.len)}
+                        placeholder=${(orthogonal ? 'расч. ' : '≈ ') + fmtInt(sd.len)}
                         onInput=${(e) => {
                           const value = cleanNum(e.currentTarget.value);
                           if (e.currentTarget.value !== value) e.currentTarget.value = value;
@@ -345,7 +368,7 @@ export function PolyEditor({ item, title, onSave, onClose }) {
                           setSel(null);
                         }} />
                       <span class="field__suffix">мм</span>
-                    </span></label>
+                    </span></label>`}
                     <button type="button" class=${'chip' + (sd.on ? ' is-on' : '')} aria-pressed=${sd.on ? 'true' : 'false'}
                       onClick=${() => toggleEdge(sd.i)}>Торец</button>
                   </div>`)}
@@ -355,8 +378,8 @@ export function PolyEditor({ item, title, onSave, onClose }) {
 
         <footer class="modal__foot">
           <div class="pe__stats">
-            <div><span>${hasMeasures ? "Площадь ≈" : "Площадь"}</span><b>${fmtArea(area)}<small>м²</small></b></div>
-            <div><span>Периметр</span><b>${fmtNum(perimeter / 1000, 2)}<small>м</small></b></div>
+            <div><span>${hasMeasures && !orthogonal ? "Площадь ≈" : "Площадь"}</span><b>${offsetMode && !offsetExact ? '—' : fmtArea(area)}<small>м²</small></b></div>
+            <div><span>Периметр</span><b>${offsetMode && !offsetExact ? '—' : fmtNum(perimeter / 1000, 2)}<small>м</small></b></div>
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn--ghost" onClick=${onClose}>Отмена</button>
