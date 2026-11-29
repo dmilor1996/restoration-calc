@@ -108,6 +108,45 @@ export function setSideLength(pts, i, length) {
   return out;
 }
 
+export function offsetLPolygon(values,edges=[]){
+  if(!Array.isArray(values)||values.length!==6||values.some(v=>String(v??'').trim()===''))return null;
+  const [a,b,c,d,e,f]=values.map(v=>Number(String(v).replace(',','.'))*10);
+  if(![a,b,c,d,e,f].every(v=>Number.isFinite(v)&&v>0)||f>=e||f>=b)return null;
+  const y=e-f, bottom=y+b;
+  return [[a,bottom],[0,bottom],[0,y],[a+c,y],[a+c,0],[a+c+d,0],[a+c+d,e],[a,e]].map(([x,y],i)=>({x,y,e:!!edges[i]?.e}));
+}
+
+export function solveOrthogonalPolygon(pts){
+  if(pts.length<4)return null;
+  const dirs=pts.map((p,i)=>{
+    const q=pts[(i+1)%pts.length],dx=q.x-p.x,dy=q.y-p.y;
+    if(Math.abs(dx)<0.001&&Math.abs(dy)>0.001)return {axis:'y',sign:Math.sign(dy)};
+    if(Math.abs(dy)<0.001&&Math.abs(dx)>0.001)return {axis:'x',sign:Math.sign(dx)};
+    return null;
+  });
+  if(dirs.some(d=>!d)||dirs.some((d,i)=>d.axis===dirs[(i+1)%dirs.length].axis))return null;
+  const lengths=pts.map(p=>Number.isFinite(p.m)&&p.m>0?p.m:null);
+  for(const axis of ['x','y']){
+    const indices=dirs.map((d,i)=>d.axis===axis?i:-1).filter(i=>i>=0);
+    const missing=indices.filter(i=>lengths[i]===null);
+    if(missing.length>1)return null;
+    const sum=indices.reduce((s,i)=>s+dirs[i].sign*(lengths[i]??0),0);
+    if(missing.length===1){const i=missing[0];lengths[i]=-sum*dirs[i].sign;}
+    else if(Math.abs(sum)>0.001)return null;
+  }
+  if(lengths.some(l=>!Number.isFinite(l)||l<=0))return null;
+  let x=pts[0].x,y=pts[0].y;
+  const out=pts.map((p,i)=>{const q={...p,x,y},d=dirs[i];if(d.axis==='x')x+=d.sign*lengths[i];else y+=d.sign*lengths[i];return q;});
+  if(Math.abs(polyArea(out))<0.001)return null;
+  // Reject self-crossings and non-adjacent contacts.
+  for(let i=0;i<out.length;i++)for(let j=i+2;j<out.length;j++){
+    if(i===0&&j===out.length-1)continue;
+    const a=out[i],b=out[(i+1)%out.length],c=out[j],d=out[(j+1)%out.length];
+    if(Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x))<=Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x))&&Math.max(Math.min(a.y,b.y),Math.min(c.y,d.y))<=Math.min(Math.max(a.y,b.y),Math.max(c.y,d.y)))return null;
+  }
+  return out;
+}
+
 export function measuredSideLength(p,q) {
   return Number.isFinite(p.m) && p.m > 0 ? p.m : dist(p,q);
 }
