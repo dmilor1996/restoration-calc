@@ -4,7 +4,7 @@
 
 ## Восстановление на другом ПК
 
-1. Установите Git, Node.js 22 с npm, Python 3.9+ и Chrome или Edge. Клонируйте репозиторий и выберите проверенную ветку по PROJECT_STATUS.md. Отдельный системный Gradle не требуется.
+1. Установите Git, Node.js 22 с npm, Python 3.9+ и Chrome или Edge. Пример клонирования Android-ветки приведён ниже. Для существующей копии используйте порядок начала сеанса из [AGENTS.md](../AGENTS.md). Отдельный системный Gradle не требуется.
 2. Нужен JDK 21 x64. Укажите каталог в WORKSHOP_JDK или JAVA_HOME текущего терминала. На подготовленном ПК обнаруживается Temurin в %LOCALAPPDATA%\Programs\Workshop-JDK21. Java 25 из Android Studio можно оставить среде Studio.
 3. Android SDK обычно находится в %LOCALAPPDATA%\Android\Sdk. Альтернативное расположение задаётся ANDROID_HOME. В SDK Manager нужны platform-tools, emulator, командные инструменты latest, Android 35, Build Tools 35.0.0, а также версия Build Tools по умолчанию Android Gradle Plugin (34.0.0 на этом ПК). Для этого QA-профиля установите образ system-images;android-34;google_apis;x86_64. Для командной установки:
 
@@ -35,6 +35,25 @@ $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 
 Путь APK — `artifacts/apk/workshop-debug.apk`. Оригинал Gradle — `android-app/android/app/build/outputs/apk/debug/app-debug.apk`. Отчёты и диагностика — `artifacts/runs/<дата-время>/`. Android Lint — `android-app/android/app/build/reports/lint-results-debug.html`. Локальный debug APK подписывает отладочный ключ пользователя. На телефоне с release-подписью используется отдельный процесс обновления.
 
+## Если ноутбук недоступен
+
+Откройте Android-ветку на GitHub и создайте от неё рабочую ветку. При отправке изменений по путям, перечисленным в `.github/workflows/android.yml`, срабатывает workflow **Android APK**. В Actions откройте запуск по коммиту этой задачи. В нём есть проверки Node/Chrome, сборка и установка APK на эмулятор Android 15. Отдельно проверьте результат задания проверки устройства. Архив `Restoration-apk` содержит `Restoration.apk`. Это позволяет проверить изменения без доступа к прежней установке Windows. Ручную приёмку на личном телефоне фиксируют отдельно.
+
+## Подписанный APK и прежняя установка
+
+В [workflow Android APK](../.github/workflows/android.yml) GitHub Actions получает номер запуска, задаёт версию `1.0.<номер>` и передаёт номер в Gradle, который прибавляет 100 к `versionCode`. При доступном ключе создаётся подписанный release APK. Без ключа workflow собирает debug. Локальная сборка без переменных версии получает имя `1.0` и код 1. Версию конкретного выпуска проверяйте в манифесте собранного файла.
+
+Артефакт `Restoration-apk` хранится в Actions 30 дней. Для принятой версии сохраните подписанный APK отдельно, вместе с номером выпуска, SHA-256 файла и исходным коммитом. Установка поверх прежней версии требует совместимого сертификата и кода версии. На этом ноутбуке контрольный выпуск расположен в `artifacts/release-v62/Restoration.apk`. Проверка его файла и метаданных на подготовленном ПК:
+
+```powershell
+$apk = 'artifacts/release-v62/Restoration.apk'
+Get-FileHash -Algorithm SHA256 $apk
+$sdk = "$env:LOCALAPPDATA\Android\Sdk"
+& "$sdk\build-tools\35.0.0\aapt.exe" dump badging $apk | Select-String '^package:'
+```
+
+Для повторной сборки с прежней подписью нужен ранее настроенный ключ. Секреты хранятся отдельно от исходников. На контрольной версии SHA-256 публичного сертификата — `f03df419b7d22006402a7c2685c29ca1d1fe1934a58c29395f6b721272c2dd16`. При работающем JDK командой `apksigner.bat verify --print-certs <путь-к-APK>` из Android Build Tools можно сверить его с кандидатом на обновление. Перед изменением форматов данных проверьте соответствующие экспорты на тестовом устройстве. Их состав перечислен в [PROJECT_STATUS.md](../PROJECT_STATUS.md).
+
 ## Взаимодействие с экраном
 
 ```powershell
@@ -53,16 +72,22 @@ $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 
 Playwright уже входит в lock-файл и подходит для доступных ролей, форм и ввода кириллицы в отладочном WebView. ADB и UI Automator проверяют системные экраны и release APK без веб-отладки. Espresso Web потребовал бы отдельной инструментальной сборки. Appium добавил бы сервер и драйвер, Maestro — отдельную среду исполнения сценариев. Их стоит рассматривать при появлении сценария, который существующие средства не покрывают.
 
-При падении изучите report.json, screen.png, window.xml, crash.txt и exit-info.txt в каталоге запуска. Остановка через force-stop в тесте ожидаема. При проблемах холодной загрузки откройте artifacts/emulator.log. Для выключения завершите только QA-эмулятор: `adb -s <проверенный serial> emu kill`. При проблемах с загрузкой зависимостей посмотрите адрес и ошибку в выводе Gradle. Очистка кешей для обычной повторной сборки не нужна.
+При падении изучите report.json, screen.png, window.xml, crash.txt и exit-info.txt в каталоге запуска. Остановка через force-stop в тесте ожидаема. При холодном старте QA-эмулятора над приложением может появиться системный диалог «System UI isn't responding». Если XML показывает именно это окно, выберите «Wait» на QA-эмуляторе, дождитесь возврата интерфейса и повторите `.\dev.ps1 verify`. При повторном сбое сохраните отчёт и проверьте причину в Logcat. При проблемах холодной загрузки откройте artifacts/emulator.log. Для выключения завершите только QA-эмулятор: `adb -s <проверенный serial> emu kill`. При проблемах с загрузкой зависимостей посмотрите адрес и ошибку в выводе Gradle. Очистка кешей для обычной повторной сборки не нужна.
 
-## Git на другом компьютере
+## Первое клонирование на другом компьютере
+
+Команды рассчитаны на свободный каталог. Сверьте рабочую ветку с [состоянием проекта](../PROJECT_STATUS.md). Для проверки точного состояния выпущенной версии используйте её коммит из этого документа.
 
 ```powershell
-git clone --branch work/windows-dev-environment https://github.com/dmilor1996/restoration-calc.git C:\Projects\restoration-calc
+git clone --branch work/material-mixing https://github.com/dmilor1996/restoration-calc.git C:\Projects\restoration-calc
 cd C:\Projects\restoration-calc
+git status --short --branch
+git log -1 --oneline --decorate
 git switch -c work/my-task
 .\dev.ps1 doctor
 .\dev.ps1 verify
 ```
+
+При наличии готовой копии выполните `git fetch origin`, посмотрите `git status --short --branch`, `git worktree list` и `git log --oneline --left-right HEAD...origin/work/material-mixing`. Для чистой локальной ветки, отслеживающей эту же Android-линию, используйте `git merge --ff-only origin/work/material-mixing`. Если истории разошлись или есть локальные изменения, сохраните их в исходной копии и откройте для задачи отдельный worktree.
 
 Для публикации из PowerShell используйте авторизованный Git Credential Manager и обычный push новой ветки. Если GitHub отклоняет локальную учётную запись, доступ на чтение, локальные коммиты, сборка и проверка по-прежнему работают. Для публикации можно использовать уже авторизованную интеграцию GitHub. После такой публикации сверяйте дерево коммита, выполняйте git fetch и принимайте только fast-forward. Токены не передавайте в командной строке и не записывайте в репозиторий.
