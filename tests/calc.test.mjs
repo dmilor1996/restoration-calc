@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon,
+  num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon,
   calcTotals, calcCost, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
 } from '../js/calc.js';
 import { defaultSettings, defaultDraft, newItem, normalizeDraft, normalizeSettings, DEFAULT_TEMPLATES } from '../js/defaults.js';
@@ -463,4 +463,21 @@ test('winder measurements are independent of input order and partial typing', ()
   assert.ok(measuredSideError(pts)<0.2);
   assert.ok(faceArea(it)>0.22 && faceArea(it)<0.28);
   assert.deepEqual(setPolyMeasurement(sketch,1,'').map(p=>p.m),[415,undefined,110,945]);
+});
+
+
+test('offset L from six dimensions in cm: exact area and eight edges', () => {
+  const vals=['41','98','23','180','64','13'];
+  const pts=offsetLPolygon(vals);
+  assert.deepEqual(shapeSides({shape:'poly',pts}).map(s=>s.len),[410,980,640,510,1800,640,2030,850]);
+  near(faceArea({shape:'poly',pts}),1.5837);
+  near(shapeSides({shape:'poly',pts}).reduce((s,v)=>s+v.len,0),7860);
+  assert.equal(offsetLPolygon(['41','98','','180','64','13']),null);
+  assert.equal(offsetLPolygon(['41','98','23','180','64','65']),null);
+  const lengths=[410,980,640,510,1800,640,2030,850];
+  const sketch=offsetLPolygon(['40','90','20','170','60','10']).map((p,i)=>({...p,...([2,7].includes(i)?{}:{m:lengths[i]})}));
+  const solved=solveOrthogonalPolygon(sketch);
+  assert.deepEqual(shapeSides({shape:'poly',pts:solved}).map(s=>s.len),lengths);
+  near(faceArea({shape:'poly',pts:solved}),1.5837);
+  assert.equal(solveOrthogonalPolygon(sketch.map((p,i)=>i===0?{...p,m:undefined}:p)),null);
 });
