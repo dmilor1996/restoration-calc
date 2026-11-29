@@ -261,3 +261,20 @@ test('Забежная ступень: посимвольные замеры, с
   assert.equal(await dialog.getByTestId('poly-side-3').inputValue(),'946');
   assert.deepEqual(errors,[]);
 });
+
+
+test('Столешница со смещением: шесть размеров, расчёт и повторное открытие',async t=>{
+  const {page,origin,errors}=await openWorkshop(t);
+  await page.goto(origin+'/calculator.html#calc');
+  await page.locator('.item').first().getByRole('radio',{name:'Своя форма'}).click();
+  const dialog=page.getByRole('dialog',{name:'Своя форма'});
+  await dialog.getByRole('button',{name:'Г-образная со смещением',exact:true}).click();
+  assert.equal(await dialog.getByRole('button',{name:'Готово',exact:true}).isDisabled(),true);
+  const values=['41','98','23','180','64','13'];
+  for(let i=0;i<6;i++)await dialog.getByTestId('offset-dim-'+i).fill(values[i]);
+  assert.equal(await dialog.getByRole('button',{name:'Готово',exact:true}).isDisabled(),false);
+  await dialog.getByRole('button',{name:'Готово',exact:true}).click();
+  await page.locator('.item').first().getByRole('button',{name:'Изменить форму'}).click();
+  for(let i=0;i<6;i++)assert.equal(await dialog.getByTestId('offset-dim-'+i).inputValue(),values[i]);
+  assert.deepEqual(errors,[]);
+});
