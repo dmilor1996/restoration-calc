@@ -278,3 +278,42 @@ test('Столешница со смещением: шесть размеров,
   for(let i=0;i<6;i++)assert.equal(await dialog.getByTestId('offset-dim-'+i).inputValue(),values[i]);
   assert.deepEqual(errors,[]);
 });
+
+test('Strict orthogonal editor: restore skewed contour and draw on grid',async t=>{
+  const {page,origin,errors}=await openWorkshop(t);
+  await page.goto(origin+'/calculator.html#calc');
+  await page.evaluate(async()=>{
+    const {defaultDraft,defaultSettings}=await import('/js/defaults.js');
+    const {saveDraft}=await import('/js/store.js');
+    const d=defaultDraft(defaultSettings());
+    d.surfaces[0].shape='poly';
+    d.surfaces[0].pts=[[0,980],[70,0],[710,-90],[1040,-480],[2840,-540],[2810,100],[780,245],[410,990]].map(([x,y],i)=>({x,y,m:[980,640,510,1800,640,2030,850,410][i]}));
+    saveDraft(d);
+  });
+  await page.reload();
+  await page.locator('.item').first().getByRole('button',{name:'Изменить форму'}).click();
+  const dialog=page.getByRole('dialog',{name:'Своя форма'});
+  await dialog.getByRole('button',{name:'90° · прямые углы'}).click();
+  const stats=dialog.locator('.pe__stats');
+  assert.match(await stats.innerText(),/1,58/);
+  assert.match(await stats.innerText(),/7,86/);
+  const sides=dialog.locator('line.pe__side');
+  assert.equal(await sides.count(),8);
+  assert.ok(await sides.evaluateAll(ls=>ls.every(l=>l.getAttribute('x1')===l.getAttribute('x2')||l.getAttribute('y1')===l.getAttribute('y2'))));
+  assert.equal(await dialog.locator('.pe__dim-badge').count(),8);
+  await dialog.getByRole('button',{name:'Готово',exact:true}).click();
+  await page.locator('.item').first().getByRole('button',{name:'Изменить форму'}).click();
+  assert.equal(await dialog.getByRole('button',{name:'90° · прямые углы'}).getAttribute('aria-pressed'),'true');
+  await dialog.getByRole('button',{name:'С нуля',exact:true}).click();
+  const svg=dialog.locator('svg.pe__svg');
+  await svg.scrollIntoViewIfNeeded();
+  const box=await svg.boundingBox();
+  for(const [x,y] of [[.20,.22],[.78,.26],[.73,.75],[.23,.70]]){
+    await page.mouse.click(box.x+x*box.width,box.y+y*box.height);
+  }
+  await dialog.getByRole('button',{name:'Замкнуть',exact:true}).click();
+  assert.equal(await sides.count(),4);
+  assert.ok(await sides.evaluateAll(ls=>ls.every(l=>l.getAttribute('x1')===l.getAttribute('x2')||l.getAttribute('y1')===l.getAttribute('y2'))));
+  assert.equal(await dialog.getByRole('button',{name:'Готово',exact:true}).isDisabled(),false);
+  assert.deepEqual(errors,[]);
+});

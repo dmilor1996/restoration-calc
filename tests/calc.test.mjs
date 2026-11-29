@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon,
+  num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, orthogonalGeometry,
   calcTotals, calcCost, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
 } from '../js/calc.js';
 import { defaultSettings, defaultDraft, newItem, normalizeDraft, normalizeSettings, DEFAULT_TEMPLATES } from '../js/defaults.js';
@@ -480,4 +480,21 @@ test('offset L from six dimensions in cm: exact area and eight edges', () => {
   assert.deepEqual(shapeSides({shape:'poly',pts:solved}).map(s=>s.len),lengths);
   near(faceArea({shape:'poly',pts:solved}),1.5837);
   assert.equal(solveOrthogonalPolygon(sketch.map((p,i)=>i===0?{...p,m:undefined}:p)),null);
+});
+
+test('orthogonal mode corrects skewed eight-edge sketch without altering measurements', () => {
+  const lengths=[980,640,510,1800,640,2030,850,410];
+  const sketch=[[0,980],[70,0],[710,-90],[1040,-480],[2840,-540],[2810,100],[780,245],[410,990]].map(([x,y],i)=>({x,y,m:lengths[i]}));
+  const result=orthogonalGeometry(sketch);
+  assert.equal(result.valid,true);
+  assert.equal(result.exact,true);
+  near(faceArea({shape:'poly',pts:result.pts}),1.5837);
+  assert.deepEqual(shapeSides({shape:'poly',pts:result.pts}).map(s=>s.len),lengths);
+  assert.ok(result.pts.every((p,i)=>p.x===result.pts[(i+1)%8].x||p.y===result.pts[(i+1)%8].y));
+  const missing=orthogonalGeometry(sketch.map((p,i)=>[0,7].includes(i)?{...p,m:undefined}:p));
+  assert.equal(missing.exact,true);
+  near(faceArea({shape:'poly',pts:missing.pts}),1.5837);
+  const conflict=orthogonalGeometry(sketch.map((p,i)=>i===0?{...p,m:1000}:p));
+  assert.equal(conflict.valid,false);
+  assert.equal(conflict.pts[0].m,1000);
 });
