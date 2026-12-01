@@ -1,7 +1,7 @@
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.js';
-import { fmtNum, fmtPrice, quoteText } from './calc.js?v=15';
+import { fmtNum, fmtPrice, quoteText } from './calc.js?v=16';
 import { copyText, Icon, Num, Select, Text } from './ui.js';
-import { renderQuotePng } from './quote-image.js?v=15';
+import { renderQuotePng } from './quote-image.js?v=16';
 
 const UNITS = [{ value: 'percent', label: '%' }, { value: 'rub', label: 'Сумма' }];
 const PNG_NAME = 'Расчёт стоимости.png';

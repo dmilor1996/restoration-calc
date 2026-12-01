@@ -1,4 +1,4 @@
-import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, shapeOutline, shapeSides } from './calc.js?v=15';
+import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, shapeOutline, shapeSides } from './calc.js?v=16';
 
 const WIDTH = 900;
 const MARGIN = 42;
@@ -354,9 +354,10 @@ export function renderQuotePng(quote, currency, author) {
     const layout = prepareDrawing(ctx, item, outline, sides);
     return { ...row, sides, layout, height: layout.height + 163 };
   });
-  const totalsY = 138 + rows.reduce((height, row) => height + row.height + 16, 0);
+  const verticalMargin = 20;
+  const totalsY = verticalMargin + rows.reduce((height, row) => height + row.height + 16, 0);
   const totalHeight = discounted ? 210 : 157;
-  const height = totalsY + totalHeight + 110;
+  const height = totalsY + totalHeight + verticalMargin;
   const scale = Math.min(1, 15000 / height, Math.sqrt(14000000 / (WIDTH * height)));
   canvas.width = Math.ceil(WIDTH * scale);
   canvas.height = Math.ceil(height * scale);
@@ -364,8 +365,6 @@ export function renderQuotePng(quote, currency, author) {
   ctx.fillStyle = COLOR.paper;
   ctx.fillRect(0, 0, WIDTH, height);
   const pattern = signaturePattern(ctx, author);
-  text(ctx, 'Столярные работы', MARGIN, 43, { size: 24, color: COLOR.accent });
-  text(ctx, 'Расчёт стоимости', MARGIN, 90, { size: 46, bold: true });
 
   const oilX = 570;
   const prices = (price, y, { bold = true, color = COLOR.ink, minus = false } = {}) => {
@@ -380,7 +379,7 @@ export function renderQuotePng(quote, currency, author) {
     text(ctx, 'Лак', RIGHT, y, { size: 20, color: COLOR.muted, align: 'right' });
   };
 
-  let y = 138;
+  let y = verticalMargin;
   for (const row of rows) {
     const { item, qty, area, name, price, sides, layout, height } = row;
     box(ctx, MARGIN, y, WIDTH - MARGIN * 2, height, COLOR.white);
@@ -408,9 +407,6 @@ export function renderQuotePng(quote, currency, author) {
   rule(ctx, finalY - 30);
   text(ctx, discounted ? 'Итого со скидкой' : 'Итого', INSET, finalY, { size: 28, bold: true, max: 265 });
   prices({ oil: quote.price.oil.final, lacquer: quote.price.lacquer.final }, finalY);
-  text(ctx, author.name, MARGIN, height - 59, { size: 26, bold: true, max: 500 });
-  text(ctx, author.phone, WIDTH - MARGIN, height - 59, { size: 25, align: 'right', max: 280 });
-  text(ctx, 'Столярные работы', MARGIN, height - 28, { size: 20, color: COLOR.muted });
 
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
     if (blob) resolve(blob);

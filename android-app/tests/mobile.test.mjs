@@ -356,7 +356,7 @@ test('Разбивка в сохранённом заказе, скидка и �
     await img.decode();
     return { width: img.naturalWidth, height: img.naturalHeight };
   });
-  assert.ok(preview.width >= 800 && preview.height > 1000);
+  assert.ok(preview.width >= 800 && preview.height >= 1150 && preview.height < 1300);
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Скачать PNG' }).click();
   const png = await download;
@@ -393,8 +393,8 @@ test('Авторство остаётся по краям длинного ко�
     const a = await pixels({ name: 'Иван Примеров', phone: '+70000000000' });
     const b = await pixels({ name: 'Александр Михайлов', phone: '+71111111111' });
     const crops = [
-      [176, 340, 115, 64], [610, 340, 115, 64], // Оба конца столешницы без центральной части.
-      [320, 1070, 220, 100], // Увеличенный фрагмент выреза, отдельно от общего вида.
+      [176, 222, 115, 64], [610, 222, 115, 64], // Оба конца столешницы без центральной части.
+      [320, 952, 220, 100], // Увеличенный фрагмент выреза, отдельно от общего вида.
     ];
     return crops.map((crop) => {
       const first = a.getImageData(...crop).data;
