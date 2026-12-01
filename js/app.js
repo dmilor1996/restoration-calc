@@ -4,16 +4,16 @@ import {
   materialsOfKind, pickMaterial, materialCostPerM2, upsertRecent, orderServices, aggregateStats,
   templateVars, templateParts, usedKeys, normKey, calcQuote, quoteText,
   fmtArea, fmtInt, fmtNum, fmtPrice, plural,
-} from './calc.js?v=13';
+} from './calc.js?v=14';
 import { uid, newItem, defaultDraft, normalizeSettings, normalizeDraft, DEFAULT_TEMPLATES } from './defaults.js';
 import {
   loadSettings, saveSettings, loadDraft, saveDraft, loadOrders, saveOrders, loadRecent, saveRecent, loadTheme, saveTheme,
   cloudConfigured, initCloud, pushSettings, pushOrder, signIn, signOutCloud,
 } from './store.js';
 import { Icon, Num, Text, Stepper, Switch, AutoText, Select, copyText } from './ui.js';
-import { Diagram, PolyEditor } from './diagram.js?v=13';
-import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=13';
-import { QuoteCard } from './quote.js?v=13';
+import { Diagram, PolyEditor } from './diagram.js?v=14';
+import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=14';
+import { QuoteCard } from './quote.js?v=14';
 
 // ── Справочники ─────────────────────────────────────────────────
 
