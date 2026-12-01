@@ -30,13 +30,15 @@ function rule(ctx, y) {
   ctx.fillRect(INSET, y, RIGHT - INSET, 2);
 }
 
-function watermark(ctx, x, y, author) {
+function watermark(ctx, x, y, author, width, angle) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(-0.15);
+  ctx.rotate(angle);
   ctx.globalAlpha = 0.31;
-  text(ctx, `${author.name} · Столярные работы · ${author.phone}`, 0, 0,
-    { size: 23, bold: true, color: COLOR.muted, align: 'center', max: 680 });
+  const max = Math.min(340, Math.max(130, width - 18));
+  const style = { bold: true, color: COLOR.muted, align: 'center', max };
+  text(ctx, author.name, 0, -10, { ...style, size: 25 });
+  text(ctx, `${author.phone} · Столярные работы`, 0, 13, { ...style, size: 19 });
   ctx.restore();
 }
 
@@ -49,19 +51,23 @@ function drawing(ctx, item, sides, outline, y, author) {
   const points = outline.pts;
   const path = new Path2D();
   let screen = [];
+  let markWidth = circle ? 155 : 340;
+  let markAngle = -0.15;
   if (circle) path.arc(cx, cy, 70, 0, Math.PI * 2);
   else if (outline.valid) {
     const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
     const left = Math.min(...xs), top = Math.min(...ys);
     const w = Math.max(...xs) - left, h = Math.max(...ys) - top;
     const scale = Math.min(640 / w, 144 / h);
+    markWidth = w * scale;
+    if (h * scale < 70) markAngle = 0;
     screen = points.map((p) => ({ x: cx + (p.x - left - w / 2) * scale, y: cy + (p.y - top - h / 2) * scale }));
     screen.forEach((p, i) => { if (i) path.lineTo(p.x, p.y); else path.moveTo(p.x, p.y); });
     path.closePath();
   }
   ctx.fillStyle = COLOR.fill;
   ctx.fill(path);
-  watermark(ctx, cx, cy + (circle ? 35 : 0), author);
+  watermark(ctx, cx, cy + (circle ? 30 : 0), author, markWidth, markAngle);
   ctx.strokeStyle = circle && sides[0].on ? COLOR.accent : COLOR.muted;
   ctx.lineWidth = circle && sides[0].on ? 5 : 2;
   ctx.stroke(path);
