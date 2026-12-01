@@ -2,13 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, orthogonalGeometry,
-  calcTotals, calcCost, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
+  calcTotals, calcCost, calcQuote, quoteText, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
 } from '../js/calc.js';
 import { defaultSettings, defaultDraft, newItem, normalizeDraft, normalizeSettings, DEFAULT_TEMPLATES } from '../js/defaults.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 const item = (shape, props) => ({ ...newItem('surfaces', shape, defaultSettings()), ...props });
 const draftWith = (surfaces, stairs = []) => ({ ...defaultDraft(defaultSettings()), surfaces, stairs, mode: surfaces.length || !stairs.length ? 'surfaces' : 'stairs' });
+
+test('Разбивка учитывает количество, ручной итог и скидку, суммы сходятся до рубля', () => {
+  const settings = defaultSettings();
+  const draft = draftWith([
+    item('rect', { l: 2000, w: 600, name: 'Столешница' }),
+    item('rect', { l: 1000, w: 300, qty: 2, name: 'Подоконник' }),
+  ]);
+  draft.manual.oil = '21001';
+  draft.discount = { unit: 'percent', value: '10' };
+  const totals = calcTotals(draft, settings);
+  const quote = calcQuote(draft, totals, () => 'Изделие');
+  assert.deepEqual(quote.rows.map(({ name, qty, price }) => [name, qty, price.oil]), [
+    ['Столешница', 1, 14001], ['Подоконник', 2, 7000],
+  ]);
+  assert.deepEqual([totals.price.oil.gross, totals.price.oil.discount, totals.price.oil.final], [21001, 2100, 18901]);
+  assert.equal(quote.rows.reduce((sum, row) => sum + row.price.lacquer, 0), totals.price.lacquer.gross);
+  assert.match(quoteText(quote, '₽'), /Подоконник \(2 шт\.\)[\s\S]*Скидка[\s\S]*Итого со скидкой/);
+  assert.doesNotMatch(quoteText(quote, '₽', false), /Итого/);
+  assert.equal(templateVars(totals, settings)['масло'].replace(/\s/g, ''), '18901₽');
+
+  draft.discount = { unit: 'rub', value: '25000' };
+  const fixed = calcTotals(draft, settings);
+  assert.equal(fixed.price.oil.final, 0);
+  assert.equal(fixed.price.lacquer.final, totals.price.lacquer.gross - 25000);
+  draft.surfaces.push(item('rect', { l: 1000 }));
+  assert.equal(calcQuote(draft, fixed, () => 'Изделие').incomplete, true);
+});
 
 test('num: разбор ввода', () => {
   assert.equal(num('2 000'), 2000);

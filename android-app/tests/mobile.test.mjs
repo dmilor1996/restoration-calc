@@ -317,3 +317,54 @@ test('Strict orthogonal editor: restore skewed contour and draw on grid',async t
   assert.equal(await dialog.getByRole('button',{name:'Готово',exact:true}).isDisabled(),false);
   assert.deepEqual(errors,[]);
 });
+
+test('Разбивка в сохранённом заказе, скидка и скачивание PNG с чертежами', async (t) => {
+  const { page, origin, errors } = await openWorkshop(t);
+  const saved = {
+    id: 'quote-2', updatedAt: 10, draft: {
+      client: { name: 'Пробный заказ' },
+      surfaces: [
+        { id: 'a', shape: 'rect', l: 1800, w: 900, name: 'Столешница' },
+        { id: 'b', shape: 'poly', name: 'Подоконник', pts: [
+          { x: 0, y: 0, m: 1600 }, { x: 1600, y: 0 }, { x: 1600, y: 400 },
+          { x: 900, y: 400 }, { x: 900, y: 600 }, { x: 0, y: 600, e: true },
+        ] },
+      ],
+    },
+  };
+  await page.evaluate((s) => localStorage.setItem('rc.orders.v1', JSON.stringify([s])), saved);
+  await page.goto(origin + '/calculator.html#order/quote-2/quote');
+  const quote = page.getByRole('region', { name: 'Цены по изделиям' });
+  await quote.getByRole('rowheader', { name: 'Столешница' }).waitFor();
+  await quote.getByRole('rowheader', { name: 'Подоконник' }).waitFor();
+  assert.equal(await page.locator('.tpl__text').first().getByText(/Подоконник/).count(), 0);
+  await quote.getByRole('checkbox', { name: 'Добавить разбивку в текст для клиента' }).check();
+  assert.match(await page.locator('.tpl__text').first().textContent(), /Столешница.*масло-воск[^\n]*лак[\s\S]*Подоконник/);
+  await page.getByLabel('Скидка на заказ').fill('10');
+  await quote.getByRole('rowheader', { name: 'Итого со скидкой' }).waitFor();
+  const before = await quote.locator('tfoot').textContent();
+  await page.reload();
+  await quote.getByRole('rowheader', { name: 'Итого со скидкой' }).waitFor();
+  assert.equal(await quote.locator('tfoot').textContent(), before);
+  assert.equal(await page.getByLabel('Скидка на заказ').inputValue(), '10');
+  await page.getByRole('button', { name: 'Картинка с чертежами' }).click();
+  await page.getByLabel('Имя мастера').fill('Иван Примеров');
+  await page.getByLabel('Телефон мастера').fill('+70000000000');
+  await page.getByRole('button', { name: 'Сохранить подпись' }).click();
+  await page.getByRole('button', { name: 'Картинка с чертежами' }).click();
+  const preview = await quote.locator('img').evaluate(async (img) => {
+    await img.decode();
+    return { width: img.naturalWidth, height: img.naturalHeight };
+  });
+  assert.ok(preview.width >= 800 && preview.height > 1000);
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Скачать PNG' }).click();
+  const png = await download;
+  assert.equal(png.suggestedFilename(), 'Расчёт стоимости.png');
+  assert.equal(readFileSync(await png.path()).subarray(1, 4).toString(), 'PNG');
+  await page.getByLabel('Единица скидки').selectOption('rub');
+  await page.getByLabel('Скидка на заказ').fill('500');
+  assert.equal(await quote.locator('img').count(), 0);
+  assert.equal(await quote.locator('.quote__off td').first().textContent(), '−500\u00a0₽');
+  assert.deepEqual(errors, []);
+});

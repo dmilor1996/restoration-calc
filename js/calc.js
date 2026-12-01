@@ -364,6 +364,7 @@ export function calcTotals(draft, settings) {
     ? (isSet(draft.travel.amount) ? num(draft.travel.amount) : tp.tariff) : 0;
   // Покраска морилкой: цена за м² прибавляется к обоим покрытиям.
   const stain = has && draft.stain?.on ? area.total * num(settings.cost?.stainPrice) : 0;
+  const discountValue = has ? Math.max(0, num(draft.discount?.value)) : 0;
   const rnd = roundingOf(draft, settings);
   const price = {};
   // Масло считается первым: цена лака зависит от него (минимальная разница).
@@ -373,13 +374,51 @@ export function calcTotals(draft, settings) {
     if (work < minOrder) { work = minOrder; note = 'min'; }
     let exact = work + travel + stain;                 // цена без округления
     let auto = roundDir(exact, rnd.step, rnd.dir);
-    if (c === 'lacquer' && minDiff > 0 && auto < price.oil.final + minDiff) {
-      auto = roundDir(price.oil.final + minDiff, rnd.step, 'up'); exact = auto; note = 'diff';
+    if (c === 'lacquer' && minDiff > 0 && auto < price.oil.gross + minDiff) {
+      auto = roundDir(price.oil.gross + minDiff, rnd.step, 'up'); exact = auto; note = 'diff';
     }
     const manual = draft.manual?.[c];
-    price[c] = { base, exact, calc: auto, auto, note, manual: isSet(manual), final: isSet(manual) ? num(manual) : auto };
+    const gross = isSet(manual) ? num(manual) : auto;
+    const requested = draft.discount?.unit === 'rub' ? discountValue : gross * Math.min(discountValue, 100) / 100;
+    const discount = Math.max(0, Math.min(gross, requested >= gross ? gross : Math.round(requested)));
+    const final = gross - discount;
+    price[c] = { base, exact, calc: auto, auto, note, manual: isSet(manual), gross, discount, final };
   }
   return { area, sections, k, price, travel, stain, mode, round: rnd };
+}
+
+/** Распределяем общую цену до скидки по площади обработки, включая количество и торцы. */
+export function calcQuote(draft, totals, defaultName) {
+  const items = (draft[totals.mode] || []).map((item) => ({ item, ...itemGeometry(item) }));
+  const positions = items.filter((item) => item.total > 0);
+  const incomplete = positions.length !== items.length;
+  const allocated = { oil: 0, lacquer: 0 };
+  let area = 0;
+  const rows = positions.map(({ item, qty, total }, i) => {
+    area += total;
+    const price = {};
+    for (const coat of COATS) {
+      const gross = totals.price[coat].gross;
+      const share = i === positions.length - 1 ? Math.round(gross) : Math.round(gross * (area / totals.area.total));
+      price[coat] = share - allocated[coat];
+      allocated[coat] = share;
+    }
+    return { item, qty, area: total, name: String(item.name || '').trim() || defaultName(item), price };
+  });
+  return { rows, incomplete, price: totals.price, hasDiscount: COATS.some((coat) => totals.price[coat].discount > 0) };
+}
+
+export function quoteText(quote, currency, withTotal = true) {
+  const prices = (oil, lacquer) => `масло-воск ${fmtPrice(oil, currency)} · лак ${fmtPrice(lacquer, currency)}`;
+  const lines = quote.rows.map(({ name, qty, price }) =>
+    `${name}${qty !== 1 ? ` (${fmtNum(qty)} шт.)` : ''} — ${prices(price.oil, price.lacquer)}`);
+  const { oil, lacquer } = quote.price;
+  if (quote.hasDiscount) {
+    const off = (value) => value ? '−' + fmtPrice(value, currency) : fmtPrice(0, currency);
+    lines.push(`Скидка — масло-воск ${off(oil.discount)} · лак ${off(lacquer.discount)}`);
+  }
+  if (withTotal) lines.push(`Итого${quote.hasDiscount ? ' со скидкой' : ''} — ${prices(oil.final, lacquer.final)}`);
+  return lines.join('\n');
 }
 
 // ── Себестоимость и нормочас ────────────────────────────────────
