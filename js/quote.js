@@ -1,7 +1,7 @@
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.js';
-import { fmtNum, fmtPrice, quoteText } from './calc.js?v=14';
+import { fmtNum, fmtPrice, quoteText } from './calc.js?v=15';
 import { copyText, Icon, Num, Select, Text } from './ui.js';
-import { renderQuotePng } from './quote-image.js?v=14';
+import { renderQuotePng } from './quote-image.js?v=15';
 
 const UNITS = [{ value: 'percent', label: '%' }, { value: 'rub', label: 'Сумма' }];
 const PNG_NAME = 'Расчёт стоимости.png';
@@ -40,6 +40,7 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
   const [editAuthor, setEditAuthor] = useState(false);
   const [asset, setAsset] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
   const previewRef = useRef(null);
   const currentQuote = useRef(quote);
@@ -82,6 +83,15 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
     } catch (error) {
       if (error?.name !== 'AbortError') toast('Не удалось поделиться картинкой');
     } finally { setSharing(false); }
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      await native.save({ data: await base64(preview.file) });
+      toast('PNG сохранён');
+    } catch (error) {
+      if (error?.code !== 'CANCELLED') toast('Не удалось сохранить PNG');
+    } finally { setSaving(false); }
   };
   const copy = async () => {
     const ok = await copyText(quoteText(quote, cur));
@@ -128,7 +138,7 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
         <div class="quote__preview" ref=${previewRef}><img src=${preview.url} alt="Расчёт стоимости и чертежи изделий с водяным знаком" /></div>
         <div class="btn-row quote__actions">
           ${shareable ? html`<button type="button" class="btn btn--primary btn--sm" disabled=${sharing} onClick=${share}>${Icon.share()} Поделиться PNG</button>` : null}
-          ${native ? null : html`<a class=${'btn btn--sm ' + (shareable ? 'btn--ghost' : 'btn--primary')} href=${preview.url} download=${PNG_NAME}>${Icon.save()} Скачать PNG</a>`}
+          ${native ? html`<button type="button" class="btn btn--ghost btn--sm" disabled=${saving} onClick=${save}>${Icon.save()} Сохранить PNG</button>` : html`<a class=${'btn btn--sm ' + (shareable ? 'btn--ghost' : 'btn--primary')} href=${preview.url} download=${PNG_NAME}>${Icon.save()} Скачать PNG</a>`}
           <button type="button" class="btn btn--ghost btn--sm" onClick=${() => setAsset(null)}>Закрыть просмотр</button>
         </div>` : null}
     </section>`;
