@@ -109,11 +109,15 @@ export function layoutQuoteDimensions(points, sizes, measure, { open = false, si
     const dimension = { i, label, width, anchor, on: sizes[i].on };
     const nx = sign * dy / length, ny = -sign * dx / length;
     const clearance = Math.abs(nx) * width / 2 + Math.abs(ny) * LABEL_HEIGHT / 2 + 11;
+    const distances = [0, 15, 32, 54, 80, 115].flatMap((offset) => {
+      const distance = clearance + offset;
+      return open ? [distance, -distance] : [distance];
+    });
     let placed;
-    for (const offset of [0, 15, 32, 54, 80, 115]) {
+    for (const distance of distances) {
       for (const shift of [0, -16, 16, -33, 33, -55, 55, -82, 82]) {
-        const center = { x: anchor.x + nx * (clearance + offset) + dx / length * shift,
-          y: anchor.y + ny * (clearance + offset) + dy / length * shift };
+        const center = { x: anchor.x + nx * distance + dx / length * shift,
+          y: anchor.y + ny * distance + dy / length * shift };
         const candidate = dimensionAt(dimension, center);
         const { bounds, end } = candidate;
         if (bounds.left < 8 || bounds.right > DRAW_WIDTH - 8 || bounds.top < 8 || bounds.bottom > DRAW_HEIGHT - 8) continue;
