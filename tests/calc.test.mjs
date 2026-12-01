@@ -44,6 +44,23 @@ test('num: разбор ввода', () => {
   assert.equal(num('abc'), 0);
 });
 
+test('Цены изделий округляются до тысяч, а мелкие позиции сохраняют свою цену', () => {
+  const settings = defaultSettings();
+  const draft = draftWith([29580, 8882, 20538].map((area) => item('custom', { area })));
+  draft.round.step = 1000;
+  draft.manual = { oil: 59000, lacquer: 72000 };
+  const breakdown = () => calcQuote(draft, calcTotals(draft, settings), () => 'Изделие').rows.map((row) => row.price);
+  assert.deepEqual(breakdown(), [
+    { oil: 30000, lacquer: 36000 }, { oil: 9000, lacquer: 11000 }, { oil: 20000, lacquer: 25000 },
+  ]);
+  draft.surfaces.push(item('custom', { area: 80 }));
+  draft.manual.oil = 59053;
+  const fine = breakdown();
+  assert.ok(fine.at(-1).oil > 0);
+  assert.equal(fine.reduce((sum, price) => sum + price.oil, 0), 59053);
+  assert.equal(fine.filter((price) => price.oil % 10).length, 1);
+});
+
 test('столешница 2000×1000 = 2 м², масло 28 000, лак 34 000', () => {
   const s = defaultSettings();
   const t = calcTotals(draftWith([item('rect', { l: '2000', w: '1000' })]), s);

@@ -387,22 +387,39 @@ export function calcTotals(draft, settings) {
   return { area, sections, k, price, travel, stain, mode, round: rnd };
 }
 
+/** Округляем доли согласованной суммы, распределяя оставшиеся шаги по наибольшим остаткам. */
+function splitQuotePrice(positions, totalArea, gross, orderStep) {
+  const amount = Math.abs(Math.round(gross));
+  const sign = gross < 0 ? -1 : 1;
+  if (positions.length < 2 || !amount) return positions.map(() => sign * amount);
+
+  const shares = positions.map((position) => amount * (position.total / totalArea));
+  const smallest = Math.min(...shares);
+  const step = [1000, 500, 100, 10, 1].find((candidate) => candidate <= Math.min(orderStep, smallest)) || 1;
+  const remainder = amount % step;
+  const largest = shares.indexOf(Math.max(...shares));
+  const quotas = shares.map((share, i) => {
+    const units = (share - (i === largest ? remainder : 0)) / step;
+    const whole = Math.floor(units);
+    return { i, whole, fraction: units - whole };
+  });
+  const left = Math.floor(amount / step) - quotas.reduce((sum, quota) => sum + quota.whole, 0);
+  const prices = quotas.map(({ i, whole }) => whole * step + (i === largest ? remainder : 0));
+  quotas.sort((a, b) => b.fraction - a.fraction || shares[b.i] - shares[a.i]);
+  for (const { i } of quotas.slice(0, left)) prices[i] += step;
+  return prices.map((price) => sign * price);
+}
+
 /** Распределяем общую цену до скидки по площади обработки, включая количество и торцы. */
 export function calcQuote(draft, totals, defaultName) {
   const items = (draft[totals.mode] || []).map((item) => ({ item, ...itemGeometry(item) }));
   const positions = items.filter((item) => item.total > 0);
   const incomplete = positions.length !== items.length;
-  const allocated = { oil: 0, lacquer: 0 };
-  let area = 0;
+  const split = Object.fromEntries(COATS.map((coat) => [
+    coat, splitQuotePrice(positions, totals.area.total, totals.price[coat].gross, totals.round.step),
+  ]));
   const rows = positions.map(({ item, qty, total }, i) => {
-    area += total;
-    const price = {};
-    for (const coat of COATS) {
-      const gross = totals.price[coat].gross;
-      const share = i === positions.length - 1 ? Math.round(gross) : Math.round(gross * (area / totals.area.total));
-      price[coat] = share - allocated[coat];
-      allocated[coat] = share;
-    }
+    const price = { oil: split.oil[i], lacquer: split.lacquer[i] };
     return { item, qty, area: total, name: String(item.name || '').trim() || defaultName(item), price };
   });
   return { rows, incomplete, price: totals.price, hasDiscount: COATS.some((coat) => totals.price[coat].discount > 0) };
