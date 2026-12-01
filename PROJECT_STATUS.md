@@ -19,7 +19,7 @@
 
 В ресурсах v14 подпись повторяется по основному чертежу и увеличенным фрагментам. Проверка экспорта сравнивает обрезки обоих концов длинной столешницы и отдельный фрагмент выреза после смены имени и телефона.
 
-Подписанная сборка для приёмки — **1.0.66**, код **166**, [исходники fef6b58](https://github.com/dmilor1996/restoration-calc/commit/fef6b58f3af66fb2b4df6a964aa0d9e772669b61), [сборка APK](https://github.com/dmilor1996/restoration-calc/actions/runs/46734210042). SHA-256 APK — `b76bfe3ae1ba60d41b3e14e6d5aaf27fe63b8553ef4765ecb40c77b0a2e4250e`. Сертификат совпадает с 1.0.64.
+Подписанная сборка для приёмки — **1.0.67**, код **167**, [исходники b0d0e51](https://github.com/dmilor1996/restoration-calc/commit/b0d0e51f9754585d12801ee640024f29ef7104b5), [сборка APK](https://github.com/dmilor1996/restoration-calc/actions/runs/46739586492). SHA-256 APK — `bf76481f41cacff3638300b247c0350ea5cffc14c57e11aa8276aec5373f7bb3`. Сертификат совпадает с 1.0.66.
 
 ## Что уже работает
 
