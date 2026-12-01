@@ -368,3 +368,43 @@ test('Разбивка в сохранённом заказе, скидка и �
   assert.equal(await quote.locator('.quote__off td').first().textContent(), '−500\u00a0₽');
   assert.deepEqual(errors, []);
 });
+
+test('Авторство остаётся по краям длинного контура и на увеличенном фрагменте PNG', async (t) => {
+  const { page } = await openWorkshop(t);
+  const changes = await page.evaluate(async () => {
+    const { renderQuotePng } = await import('/js/quote-image.js');
+    const quote = {
+      rows: [
+        { item: { shape: 'rect', l: 3570, w: 610 }, qty: 1, area: 2.18, name: 'Столешница', price: { oil: 30000, lacquer: 36000 } },
+        { item: { shape: 'poly', pts: [[0, 0], [1700, 0], [1700, 600], [1040, 600], [1040, 590], [1030, 590],
+          [1030, 580], [1020, 580], [1020, 600], [0, 600]].map(([x, y]) => ({ x, y })) },
+          qty: 1, area: 1.02, name: 'Стол с вырезом', price: { oil: 14000, lacquer: 17000 } },
+      ],
+      price: { oil: { final: 44000 }, lacquer: { final: 53000 } },
+    };
+    async function pixels(author) {
+      const image = await createImageBitmap(await renderQuotePng(quote, '₽', author));
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      image.close();
+      return ctx;
+    }
+    const a = await pixels({ name: 'Иван Примеров', phone: '+70000000000' });
+    const b = await pixels({ name: 'Александр Михайлов', phone: '+71111111111' });
+    const crops = [
+      [176, 340, 115, 64], [610, 340, 115, 64], // Оба конца столешницы без центральной части.
+      [320, 1070, 220, 100], // Увеличенный фрагмент выреза, отдельно от общего вида.
+    ];
+    return crops.map((crop) => {
+      const first = a.getImageData(...crop).data;
+      const second = b.getImageData(...crop).data;
+      let changed = 0;
+      for (let i = 0; i < first.length; i += 4) {
+        if (Math.abs(first[i] - second[i]) > 6) changed += 1;
+      }
+      return changed;
+    });
+  });
+  assert.ok(changes.every((count) => count > 100), `Изменённые пиксели подписи: ${changes}`);
+});

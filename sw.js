@@ -1,10 +1,10 @@
 // Офлайн-режим: сайт открывается без интернета (например, на выезде).
 // Стратегия: сначала сеть (чтобы обновления приходили сразу), при её отсутствии — сохранённая копия.
 
-const CACHE = 'rc-v13';
+const CACHE = 'rc-v14';
 const CORE = [
-  './', 'index.html', 'css/styles.css', 'css/styles.css?v=13', 'manifest.webmanifest',
-  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=13', 'js/cost.js?v=13', 'js/diagram.js?v=13', 'js/quote.js?v=13', 'js/quote-image.js?v=13', 'js/calc.js?v=13', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js', 'js/vendor/firebase.js', 'css/fonts.css',
+  './', 'index.html', 'css/styles.css', 'css/styles.css?v=14', 'manifest.webmanifest',
+  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=14', 'js/cost.js?v=14', 'js/diagram.js?v=14', 'js/quote.js?v=14', 'js/quote-image.js?v=14', 'js/calc.js?v=14', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js', 'js/vendor/firebase.js', 'css/fonts.css',
   'fonts/Onest-400-cyrillic.woff2', 'fonts/Onest-400-latin.woff2', 'fonts/JetBrainsMono-400-cyrillic.woff2', 'fonts/JetBrainsMono-400-latin.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

@@ -1,4 +1,4 @@
-import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, shapeOutline, shapeSides } from './calc.js?v=13';
+import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, shapeOutline, shapeSides } from './calc.js?v=14';
 
 const WIDTH = 900;
 const MARGIN = 42;
@@ -7,6 +7,7 @@ const RIGHT = WIDTH - INSET;
 const COLOR = {
   paper: '#f4f0e9', white: '#fffefa', ink: '#292620', muted: '#65594e',
   accent: '#8c461f', line: '#dfd6c9', drawing: '#faf7f1', fill: '#efe4d4',
+  signature: '#705749',
 };
 
 function text(ctx, value, x, y, { size = 24, bold = false, color = COLOR.ink, align = 'left', max } = {}) {
@@ -30,21 +31,49 @@ function rule(ctx, y) {
   ctx.fillRect(INSET, y, RIGHT - INSET, 2);
 }
 
-function watermark(ctx, x, y, author, width, angle) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.globalAlpha = 0.31;
-  const max = Math.min(340, Math.max(130, width - 18));
-  const style = { bold: true, color: COLOR.muted, align: 'center', max };
-  text(ctx, author.name, 0, -10, { ...style, size: 25 });
-  text(ctx, `${author.phone} · Столярные работы`, 0, 13, { ...style, size: 19 });
-  ctx.restore();
-}
-
 const DRAW_WIDTH = RIGHT - INSET;
 const DRAW_HEIGHT = 280;
 const LABEL_HEIGHT = 27;
+const SIGNATURE_WIDTH = 242;
+const SIGNATURE_HEIGHT = 124;
+
+function signaturePattern(ctx, author) {
+  const tile = document.createElement('canvas');
+  tile.width = SIGNATURE_WIDTH;
+  tile.height = SIGNATURE_HEIGHT;
+  const ink = tile.getContext('2d');
+  const style = { align: 'center', color: COLOR.signature, max: SIGNATURE_WIDTH - 26 };
+
+  // В каждом втором ряду половинки по краям плитки соединяются при повторении.
+  for (const [x, y] of [[SIGNATURE_WIDTH / 2, SIGNATURE_HEIGHT / 4],
+    [0, SIGNATURE_HEIGHT * 3 / 4], [SIGNATURE_WIDTH, SIGNATURE_HEIGHT * 3 / 4]]) {
+    text(ink, author.name, x, y - 15, { ...style, size: 20, bold: true });
+    text(ink, author.phone, x, y + 5, { ...style, size: 17, bold: true });
+    text(ink, 'Столярные работы', x, y + 22, { ...style, size: 13 });
+  }
+  return ctx.createPattern(tile, 'repeat');
+}
+
+function watermark(ctx, pattern, height, { outline, shallow = false, detail = false } = {}) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(0, 0, DRAW_WIDTH, height, 10);
+  ctx.clip();
+  pattern.setTransform(new DOMMatrix()
+    .translate(DRAW_WIDTH / 2, Math.min(DRAW_HEIGHT, height) / 2)
+    .rotate(shallow ? -5 : detail ? -12 : -16)
+    .translate(-SIGNATURE_WIDTH / 2, -SIGNATURE_HEIGHT / 4));
+  ctx.fillStyle = pattern;
+  ctx.globalAlpha = detail ? 0.17 : 0.10;
+  ctx.fillRect(0, 0, DRAW_WIDTH, height);
+  if (outline) {
+    // Внутри контура тот же узор заметнее и сохраняется при обрезке по краям изделия.
+    ctx.clip(outline);
+    ctx.globalAlpha = 0.29;
+    ctx.fillRect(0, 0, DRAW_WIDTH, height);
+  }
+  ctx.restore();
+}
 
 function line(ctx, a, b) {
   ctx.beginPath();
@@ -221,7 +250,7 @@ function axisDimension(ctx, cx, cy, radius, label) {
   text(ctx, label, cx, cy - 15, { size: 23, bold: true, align: 'center' });
 }
 
-function drawDimensionLabels(ctx, labels) {
+function drawDimensionLeaders(ctx, labels) {
   for (const { anchor, end, on, dashed } of labels) {
     const color = on ? COLOR.accent : COLOR.muted;
     ctx.lineWidth = 1.4;
@@ -234,6 +263,9 @@ function drawDimensionLabels(ctx, labels) {
     ctx.fill();
   }
   ctx.setLineDash([]);
+}
+
+function drawDimensionLabels(ctx, labels) {
   for (const { bounds, center, width, label, on } of labels) {
     box(ctx, bounds.left, bounds.top, width, LABEL_HEIGHT, COLOR.white, 6);
     text(ctx, label, center.x, center.y, { size: 23, bold: true, align: 'center',
@@ -241,8 +273,8 @@ function drawDimensionLabels(ctx, labels) {
   }
 }
 
-function drawDetails(ctx, details, top, author) {
-  details.forEach(({ points, vertices, sizes, labels, height, width }, i) => {
+function drawDetails(ctx, details, top, pattern) {
+  details.forEach(({ points, vertices, sizes, labels, height }, i) => {
     const xs = vertices.map((p) => p.x), ys = vertices.map((p) => p.y);
     const left = Math.min(...xs) - 7, y = Math.min(...ys) - 7;
     ctx.strokeStyle = COLOR.accent;
@@ -258,19 +290,20 @@ function drawDetails(ctx, details, top, author) {
     text(ctx, details.length > 1 ? `Увеличенный фрагмент ${i + 1}` : 'Увеличенный фрагмент',
       18, 19, { size: 21, color: COLOR.muted });
     ctx.translate(0, 30);
-    watermark(ctx, DRAW_WIDTH / 2, DRAW_HEIGHT / 2 + 11, author, width, -0.15);
     sizes.forEach((side, j) => {
       ctx.strokeStyle = side.on ? COLOR.accent : COLOR.muted;
       ctx.lineWidth = side.on ? 5 : 2;
       line(ctx, points[j], points[j + 1]);
     });
+    drawDimensionLeaders(ctx, labels);
+    watermark(ctx, pattern, height, { detail: true });
     drawDimensionLabels(ctx, labels);
     ctx.restore();
     top += height + 30;
   });
 }
 
-function drawing(ctx, item, sides, layout, y, author) {
+function drawing(ctx, item, sides, layout, y, pattern) {
   const cx = DRAW_WIDTH / 2, cy = DRAW_HEIGHT / 2;
   const circle = item.shape === 'circle' && num(item.d) > 0;
   const { points, labels, details, height, mainHeight, width, depth } = layout;
@@ -286,23 +319,25 @@ function drawing(ctx, item, sides, layout, y, author) {
   ctx.fillStyle = COLOR.fill;
   ctx.fill(path);
   const axis = circle || (item.shape === 'trap' && !item.four && points.length);
-  watermark(ctx, cx, points.length || circle ? cy + (axis ? 33 : 0) : height / 2 - 20,
-    author, circle ? 157 : width || 340, depth < 70 ? 0 : -0.15);
   ctx.strokeStyle = circle && sides[0].on ? COLOR.accent : COLOR.muted;
   ctx.lineWidth = circle && sides[0].on ? 5 : 2;
   ctx.stroke(path);
+  points.forEach((p, i) => {
+    if (!sides[i]?.on) return;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = COLOR.accent;
+    line(ctx, p, points[(i + 1) % points.length]);
+  });
+  drawDimensionLeaders(ctx, labels);
+  watermark(ctx, pattern, mainHeight ?? height, {
+    outline: circle || points.length ? path : null, shallow: depth < 66,
+  });
   if (circle) axisDimension(ctx, cx, cy, 85, `⌀ ${fmtNum(item.d)}`);
   else if (!points.length) text(ctx, 'Размеры контура не заданы', cx, height / 2 + 30,
     { size: 21, color: COLOR.muted, align: 'center' });
   else {
-    points.forEach((p, i) => {
-      if (!sides[i]?.on) return;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = COLOR.accent;
-      line(ctx, p, points[(i + 1) % points.length]);
-    });
     if (axis) axisDimension(ctx, cx, cy, width / 2, `Длина ${fmtNum(item.h)}`);
-    drawDetails(ctx, details, mainHeight, author);
+    drawDetails(ctx, details, mainHeight, pattern);
     drawDimensionLabels(ctx, labels);
   }
   ctx.restore();
@@ -328,6 +363,7 @@ export function renderQuotePng(quote, currency, author) {
   ctx.scale(scale, scale);
   ctx.fillStyle = COLOR.paper;
   ctx.fillRect(0, 0, WIDTH, height);
+  const pattern = signaturePattern(ctx, author);
   text(ctx, 'Столярные работы', MARGIN, 43, { size: 24, color: COLOR.accent });
   text(ctx, 'Расчёт стоимости', MARGIN, 90, { size: 46, bold: true });
 
@@ -355,7 +391,7 @@ export function renderQuotePng(quote, currency, author) {
     if (itemGeometry(item).edge > 0) meta.push(`торцы ${fmtNum(item.thickness)} мм`);
     text(ctx, meta.filter(Boolean).join(' · '), INSET, y + 73,
       { size: 21, color: COLOR.muted, max: RIGHT - INSET });
-    drawing(ctx, item, sides, layout, y + 95, author);
+    drawing(ctx, item, sides, layout, y + 95, pattern);
     columns(y + height - 46);
     prices(price, y + height - 20);
     y += height + 16;
