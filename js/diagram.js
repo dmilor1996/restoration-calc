@@ -1,7 +1,7 @@
 // Схема фигуры с нажимаемыми гранями и редактор «Своя форма» (рисование контура).
 
 import { html, useState, useEffect, useRef, useMemo } from './vendor/preact-htm.js';
-import { num, shapeOutline, shapeSides, faceArea, polyArea, measuredSideLength, measuredSideError, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, orthogonalGeometry, setPolyMeasurement, clearPolyMeasurements, fmtInt, fmtArea, fmtNum } from './calc.js?v=11';
+import { num, shapeOutline, shapeSides, faceArea, polyArea, measuredSideLength, measuredSideError, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, orthogonalGeometry, setPolyMeasurement, clearPolyMeasurements, fmtInt, fmtArea, fmtNum } from './calc.js?v=12';
 import { Icon, cleanNum } from './ui.js';
 
 const GHOST = {
