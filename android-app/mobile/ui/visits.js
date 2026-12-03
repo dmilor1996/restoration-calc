@@ -82,7 +82,8 @@ export function Project({p,projects,run}) {
   const paymentLabel={cash:'Наличные',transfer:'Перевод',card:'Картой',unknown:'Не указан'}[p.paymentMethod||'unknown'];
 
   const amount = cents => (costs.estimated && cents !== null ? '≈ ' : '') + money(cents);
-  const knownOrder = p.legacy && availableOrders().some(o=>o.id === p.legacy.id);
+  const knownOrder = p.legacy && availableOrders().find(o=>o.id === p.legacy.id);
+  const calcLink = knownOrder && 'calculator.html#order/'+encodeURIComponent(knownOrder.id);
   const plan = p.legacy?.price;
   return html`<${Back} href="#projects" label="Заказы"/><div class="project-heading"><span class="dateline">${projectStatus(p)} · ${place}</span><a href=${path+'/edit'}>Изменить</a></div>
     <h1>${p.title}</h1>
@@ -113,7 +114,8 @@ export function Project({p,projects,run}) {
     ${(p.address || p.client || p.note || p.scheduled || p.legacy) && html`<${SectionTitle} title="Детали заказа"/><div class="panel">
       <${Facts} rows=${[['Клиент',p.client],['Адрес',p.address],['Плановая дата',p.scheduled],['Заметки',p.note],
       ['Расчёт',p.legacy?.label],['Плановая цена',plan != null ? (plan/100).toLocaleString('ru-RU')+' '+p.legacy.currency : '']].filter(([,val])=>val)}/>
-      ${p.legacy && (knownOrder ? html`<a class="secondary" href=${'calculator.html#order/'+encodeURIComponent(p.legacy.id)}>Открыть связанный расчёт</a>`
+      ${p.legacy && (knownOrder ? html`<a class="secondary" href=${calcLink}>Открыть связанный расчёт</a>
+        ${knownOrder.area>0 && html`<a class="secondary full spaced" href=${calcLink+'/quote'}>Цены и чертежи для клиента</a>`}`
         : html`<p class="hint">Расчёт отсутствует в локальном списке калькулятора. Сохранена привязка.</p>`)}</div>`}
     ${!v && (p.doneAt ? html`<button class="secondary full spaced" onClick=${()=>run(p,{kind:'reopen'})}>Возобновить заказ</button>`
       : html`<a class="secondary full spaced" href=${path+'/finish'}>Завершить заказ</a>`)}`;
