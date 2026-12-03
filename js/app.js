@@ -2,17 +2,18 @@ import { html, render, useState, useEffect, useRef, useMemo } from './vendor/pre
 import {
   num, itemGeometry, shapeSides, shapeOutline, sectionArea, calcTotals, calcCost, travelPlan, factSummary, sortedTiers,
   materialsOfKind, pickMaterial, materialCostPerM2, upsertRecent, orderServices, aggregateStats,
-  templateVars, templateParts, usedKeys, normKey,
+  templateVars, templateParts, usedKeys, normKey, calcQuote, quoteText,
   fmtArea, fmtInt, fmtNum, fmtPrice, plural,
-} from './calc.js?v=11';
+} from './calc.js?v=16';
 import { uid, newItem, defaultDraft, normalizeSettings, normalizeDraft, DEFAULT_TEMPLATES } from './defaults.js';
 import {
   loadSettings, saveSettings, loadDraft, saveDraft, loadOrders, saveOrders, loadRecent, saveRecent, loadTheme, saveTheme,
   cloudConfigured, initCloud, pushSettings, pushOrder, signIn, signOutCloud,
 } from './store.js';
 import { Icon, Num, Text, Stepper, Switch, AutoText, Select, copyText } from './ui.js';
-import { Diagram, PolyEditor } from './diagram.js?v=11';
-import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=11';
+import { Diagram, PolyEditor } from './diagram.js?v=16';
+import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=16';
+import { QuoteCard } from './quote.js?v=16';
 
 // ── Справочники ─────────────────────────────────────────────────
 
@@ -418,7 +419,7 @@ function PriceTile({ coat, price, value, onChange, settings, picked }) {
       </div>
       <${Num} cls="field--price" group suffix=${settings.currency} value=${value ?? ''} placeholder=${fmtInt(price.auto)}
         aria=${COAT_LABEL[coat] + ': цена вручную'} onChange=${onChange} />
-      ${Math.round(price.exact) !== Math.round(price.final) ? html`
+      ${Math.round(price.exact) !== Math.round(price.gross) ? html`
         <p class="price__exact">без округления <b>${fmtPrice(price.exact, settings.currency)}</b></p>` : null}
     </div>`;
 }
@@ -431,7 +432,7 @@ function Summary({ draft, settings, totals, upDraft, onSave, notice, onNotice })
   return html`
     <div class="card total">
       <div class="total__head">
-        <span class="eyebrow">Итог</span>
+        <span class="eyebrow">${totals.price.oil.discount || totals.price.lacquer.discount ? 'Итог до скидки' : 'Итог'}</span>
         ${onSave ? html`
           <button type="button" class="btn btn--primary btn--sm" disabled=${!(totals.area.total > 0)} onClick=${onSave} title="Сохранить расчёт в «Заказы»">
             ${Icon.save()}<span>Сохранить</span></button>` : null}
@@ -504,11 +505,12 @@ function Summary({ draft, settings, totals, upDraft, onSave, notice, onNotice })
     </div>`;
 }
 
-function TemplateCard({ tpl, vars, settings, upSettings, toast, phone }) {
+function TemplateCard({ tpl, vars, settings, upSettings, toast, phone, breakdown }) {
   const [done, setDone] = useState(false);
   const parts = templateParts(tpl.body, vars);
-  const text = parts.map((p) => p.text).join('');
   const keys = usedKeys(tpl.body, vars);
+  const extra = breakdown && (keys.includes('лак') || keys.includes('масло')) ? '\n\n' + breakdown : '';
+  const text = parts.map((p) => p.text).join('') + extra;
   const services = settings.services.filter((s) => keys.includes(normKey(s.key)));
   const wa = phoneDigits(phone);
 
@@ -543,7 +545,7 @@ function TemplateCard({ tpl, vars, settings, upSettings, toast, phone }) {
             <${Num} key=${s.id} cls="field--mini" group label=${normKey(s.key)} suffix=${settings.currency} value=${s.price}
               onChange=${(v) => upSettings((st) => { const x = st.services.find((y) => y.id === s.id); if (x) x.price = v; })} />`)}
         </div>` : null}
-      <p class="tpl__text">${parts.map((p) => (p.key ? html`<mark>${p.text}</mark>` : p.text))}</p>
+      <p class="tpl__text">${parts.map((p) => (p.key ? html`<mark>${p.text}</mark>` : p.text))}${extra}</p>
     </div>`;
 }
 
@@ -604,11 +606,19 @@ function OrderRecap({ no, draft, settings, totals, onOpen }) {
 // ── Страница «Расчёт» и страница заказа ──────────────────────────
 // Один и тот же набор блоков: на «Расчёте» это черновик, на странице заказа — правка конкретного заказа.
 
-function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hideCost, onHideCost, upDraft, upSettings, withUndo, toast, onNew, onSave, notice, onNotice, head, fact, client, calcOpen = true, onCalcOpen, textsOpen = true, onTextsOpen }) {
+function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hideCost, onHideCost, upDraft, upSettings, withUndo, toast, onNew, onSave, notice, onNotice, head, fact, client, calcOpen = true, onCalcOpen, textsOpen = true, onTextsOpen, focusQuote }) {
   const summaryRef = useRef(null);
   const [barHidden, setBarHidden] = useState(false);
   const [polyEdit, setPolyEdit] = useState(null);
+  const [includeBreakdown, setIncludeBreakdown] = useState(false);
   const order = variant === 'order';
+  const quote = useMemo(() => calcQuote(draft, totals, (item) => KINDS[totals.mode].names[item.shape] || 'Изделие'), [draft, totals]);
+  const hasPriceText = textsOpen && settings.templates.some((tpl) => usedKeys(tpl.body, vars).some((key) => key === 'лак' || key === 'масло'));
+  const breakdown = includeBreakdown && !quote.incomplete && quote.rows.length > 1 ? quoteText(quote, settings.currency, false) : '';
+
+  useEffect(() => {
+    if (focusQuote) document.getElementById('quote-title')?.scrollIntoView({ block: 'center' });
+  }, [focusQuote]);
 
   useEffect(() => {
     const el = summaryRef.current;
@@ -653,11 +663,14 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
 
       <aside class="layout__aside" id="summary" ref=${summaryRef}>
         <${Summary} draft=${draft} settings=${settings} totals=${totals} upDraft=${upDraft} onSave=${order ? null : onSave} notice=${notice} onNotice=${onNotice} />
+        ${quote.rows.length ? html`<${QuoteCard} quote=${quote} settings=${settings} discount=${draft.discount}
+          upDraft=${upDraft} upSettings=${upSettings} toast=${toast} include=${includeBreakdown} onInclude=${hasPriceText ? setIncludeBreakdown : null} />` : null}
         <${NormPanel} cost=${cost} settings=${settings} hidden=${hideCost} onToggle=${onHideCost} />
         ${textsOpen ? html`
           ${order ? html`<button type="button" class="link-btn link-btn--block" onClick=${() => onTextsOpen(false)}>Скрыть тексты для клиента</button>` : null}
           ${settings.templates.map((tpl) => html`
-            <${TemplateCard} key=${tpl.id} tpl=${tpl} vars=${vars} settings=${settings} upSettings=${upSettings} toast=${toast} phone=${draft.client.phone} />`)}`
+            <${TemplateCard} key=${tpl.id} tpl=${tpl} vars=${vars} settings=${settings} upSettings=${upSettings} toast=${toast}
+              phone=${draft.client.phone} breakdown=${breakdown} />`)}`
           : html`
           <div class="card tpl tpl--hidden">
             <div class="tpl__head"><span class="eyebrow">Тексты для клиента</span>
@@ -713,7 +726,7 @@ function OrderHead({ order, draft, onStatus, onDuplicate, onDelete }) {
     </div>`;
 }
 
-function OrderPage({ order, settings, upSettings, actual, getOrder, putOrder, toast, hideCost, onHideCost, onDuplicate, onDelete }) {
+function OrderPage({ order, settings, upSettings, actual, getOrder, putOrder, toast, hideCost, onHideCost, onDuplicate, onDelete, focusQuote }) {
   const draft = useMemo(() => normalizeDraft(order.draft, settings), [order.draft, settings]);
   const totals = useMemo(() => calcTotals(draft, settings), [draft, settings]);
   const vars = useMemo(() => templateVars(totals, settings), [totals, settings]);
@@ -726,7 +739,7 @@ function OrderPage({ order, settings, upSettings, actual, getOrder, putOrder, to
   const write = (cur, d) => {
     const nd = normalizeDraft(d, settings);
     const t = calcTotals(nd, settings);
-    putOrder({ ...cur, draft: nd, totals: { area: t.area.total, lacquer: t.price.lacquer.final, oil: t.price.oil.final }, updatedAt: Date.now() });
+    putOrder({ ...cur, draft: nd, totals: orderTotals(t), updatedAt: Date.now() });
   };
   const upDraft = (fn) => {
     const cur = getOrder();
@@ -751,12 +764,14 @@ function OrderPage({ order, settings, upSettings, actual, getOrder, putOrder, to
   const q = order.totals;
   const notice = q && (q.lacquer !== totals.price.lacquer.final || q.oil !== totals.price.oil.final) ? { lacquer: q.lacquer, oil: q.oil } : null;
   const onNotice = (keep) => {
-    if (keep && notice) upDraft((d) => { d.manual = { lacquer: String(notice.lacquer), oil: String(notice.oil) }; });
+    if (keep && notice) upDraft((d) => {
+      d.manual = { lacquer: String(q.gross?.lacquer ?? notice.lacquer), oil: String(q.gross?.oil ?? notice.oil) };
+    });
     else write(getOrder(), draft);
   };
 
   return html`
-    <${CalcPage} variant="order" draft=${draft} settings=${settings} totals=${totals} vars=${vars} cost=${cost}
+    <${CalcPage} variant="order" draft=${draft} settings=${settings} totals=${totals} vars=${vars} cost=${cost} focusQuote=${focusQuote}
       hideCost=${hideCost} onHideCost=${onHideCost} upDraft=${upDraft} upSettings=${upSettings} withUndo=${withUndo} toast=${toast}
       notice=${notice} onNotice=${onNotice} calcOpen=${calcOpen} onCalcOpen=${setCalcOpen} textsOpen=${textsOpen} onTextsOpen=${setTextsOpen}
       client=${html`<${ClientSection} no=${order.fact ? '02' : '01'} draft=${draft} upDraft=${upDraft} sub="Контакты и заметки по заказу" />`}
@@ -1198,12 +1213,15 @@ const THEMES = ['auto', 'light', 'dark'];
 const THEME_LABEL = { auto: 'Тема: как в системе', light: 'Тема: светлая', dark: 'Тема: тёмная' };
 const parseHash = () => {
   const h = location.hash.slice(1);
-  const m = h.match(/^order\/(.+)$/);
-  if (m) return { tab: 'order', id: decodeURIComponent(m[1]) };
+  const m = h.match(/^order\/([^/]+)(\/quote)?$/);
+  if (m) return { tab: 'order', id: decodeURIComponent(m[1]), quote: Boolean(m[2]) };
   return { tab: ROUTES.includes(h) ? h : 'calc', id: null };
 };
 const topTab = (tab) => (['cost', 'texts'].includes(tab) ? 'prices' : tab === 'order' ? 'orders' : tab);
-const orderTotals = (t) => ({ area: t.area.total, lacquer: t.price.lacquer.final, oil: t.price.oil.final });
+const orderTotals = (t) => ({
+  area: t.area.total, lacquer: t.price.lacquer.final, oil: t.price.oil.final,
+  gross: { lacquer: t.price.lacquer.gross, oil: t.price.oil.gross },
+});
 
 function App() {
   const [settings, setSettings] = useState(loadSettings);
@@ -1444,7 +1462,7 @@ function App() {
       ${tab === 'order' && openOrder ? html`
         <${OrderPage} key=${openOrder.id} order=${openOrder} settings=${settings} upSettings=${upSettings} actual=${actualStats}
           getOrder=${() => getOrder(openOrder.id)} putOrder=${putOrder} toast=${toast} hideCost=${hideCost} onHideCost=${onHideCost}
-          onDuplicate=${onDuplicateOrder} onDelete=${onDeleteOrder} />` : null}
+          onDuplicate=${onDuplicateOrder} onDelete=${onDeleteOrder} focusQuote=${route.quote} />` : null}
       ${tab === 'order' && !openOrder ? html`
         <div class="page"><div class="card empty">
           <h3>Заказ не найден</h3><p>Возможно, он был удалён.</p>
