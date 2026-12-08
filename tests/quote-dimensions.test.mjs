@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutQuoteDimensions, quoteDetailRuns } from '../js/quote-image.js';
+import { layoutQuoteDimensions, quoteDetailRuns, quoteDrawingScale } from '../js/quote-image.js';
 
 function layout(vertices, values) {
   const width = Math.max(...vertices.map(([x]) => x));
@@ -42,4 +42,17 @@ test('Увеличенный фрагмент включает соседние 
   const zoom = [4, 5, 0, 1].map((i) => ({ x: 380 + (points[i].x - 85) * 8, y: 140 + (points[i].y - 85) * 8 }));
   const values = [20, 10, 13];
   assertClear(layoutQuoteDimensions(zoom, values.map((len) => ({ len })), (label) => label.length * 13, { open: true, sign: 1 }), values);
+});
+
+test('Основные виды прямоугольников и круга используют общий масштаб', () => {
+  const outlines = [
+    { valid: true, pts: [{ x: 0, y: 0 }, { x: 2100, y: 990 }] },
+    { valid: true, pts: [{ x: 0, y: 0 }, { x: 990, y: 350 }] },
+    { valid: false, pts: [] },
+  ];
+  const items = [{ shape: 'rect' }, { shape: 'rect' }, { shape: 'circle', d: 2100 }];
+  const scale = quoteDrawingScale(items, outlines);
+  assert.equal(2100 * scale, 170);
+  assert.ok(990 * scale < (2100 * scale) / 2);
+  assert.equal(quoteDrawingScale(items.slice(0, 2), outlines.slice(0, 2)), 154 / 990);
 });

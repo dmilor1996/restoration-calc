@@ -1,10 +1,10 @@
 // Офлайн-режим: сайт открывается без интернета (например, на выезде).
 // Стратегия: сначала сеть (чтобы обновления приходили сразу), при её отсутствии — сохранённая копия.
 
-const CACHE = 'rc-v16';
+const CACHE = 'rc-v17';
 const CORE = [
-  './', 'index.html', 'css/styles.css', 'css/styles.css?v=16', 'manifest.webmanifest',
-  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=16', 'js/cost.js?v=16', 'js/diagram.js?v=16', 'js/calc.js?v=16', 'js/quote.js?v=16', 'js/quote-image.js?v=16', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js',
+  './', 'index.html', 'css/styles.css', 'css/styles.css?v=17', 'manifest.webmanifest',
+  'js/app.js', 'js/cost.js', 'js/ui.js', 'js/diagram.js', 'js/calc.js', 'js/app.js?v=17', 'js/cost.js?v=17', 'js/diagram.js?v=17', 'js/calc.js?v=17', 'js/quote.js?v=17', 'js/quote-image.js?v=17', 'js/defaults.js', 'js/store.js', 'js/firebase-config.js', 'js/vendor/preact-htm.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
