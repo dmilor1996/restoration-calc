@@ -342,6 +342,11 @@ test('Разбивка в сохранённом заказе, скидка и �
   assert.match(await page.locator('.tpl__text').first().textContent(), /Столешница.*масло-воск[^\n]*лак[\s\S]*Подоконник/);
   await page.getByLabel('Скидка на заказ').fill('10');
   await quote.getByRole('rowheader', { name: 'Итого со скидкой' }).waitFor();
+  await quote.getByRole('checkbox', { name: 'Итого без скидки' }).check();
+  await quote.getByRole('checkbox', { name: 'К оплате физлицом' }).check();
+  await quote.getByRole('checkbox', { name: 'К оплате организацией / ИП' }).check();
+  await quote.getByRole('rowheader', { name: /К оплате организацией/ }).waitFor();
+  assert.equal(await quote.locator('tfoot tr').count(), 5);
   const before = await quote.locator('tfoot').textContent();
   await page.reload();
   await quote.getByRole('rowheader', { name: 'Итого со скидкой' }).waitFor();
@@ -356,7 +361,7 @@ test('Разбивка в сохранённом заказе, скидка и �
     await img.decode();
     return { width: img.naturalWidth, height: img.naturalHeight };
   });
-  assert.ok(preview.width >= 800 && preview.height >= 1150 && preview.height < 1300);
+  assert.ok(preview.width >= 800 && preview.height >= 1300 && preview.height < 1550);
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Скачать PNG' }).click();
   const png = await download;

@@ -102,6 +102,7 @@ export function defaultDraft(settings) {
     rates: { surfaces: {}, stairs: {} },
     manual: {},
     discount: { unit: 'percent', value: '' },
+    quoteTotals: null,
   };
 }
 
@@ -184,6 +185,7 @@ export function normalizeDraft(raw, settings) {
     night: { ...d.night, ...(raw.night || {}) },
     rates: { surfaces: { ...(raw.rates?.surfaces || {}) }, stairs: { ...(raw.rates?.stairs || {}) } },
     manual: { ...(raw.manual || {}) },
+    quoteTotals: Array.isArray(raw.quoteTotals) ? raw.quoteTotals.filter((id) => typeof id === 'string') : null,
     discount: { unit: raw.discount?.unit === 'rub' ? 'rub' : 'percent', value: raw.discount?.value ?? '' },
   };
 }

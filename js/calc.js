@@ -422,19 +422,46 @@ export function calcQuote(draft, totals, defaultName) {
     const price = { oil: split.oil[i], lacquer: split.lacquer[i] };
     return { item, qty, area: total, name: String(item.name || '').trim() || defaultName(item), price };
   });
-  return { rows, incomplete, price: totals.price, hasDiscount: COATS.some((coat) => totals.price[coat].discount > 0) };
+  return { rows, incomplete, price: totals.price, selectedTotals: draft.quoteTotals, hasDiscount: COATS.some((coat) => totals.price[coat].discount > 0) };
 }
 
-export function quoteText(quote, currency, withTotal = true) {
-  const prices = (oil, lacquer) => `масло-воск ${fmtPrice(oil, currency)} · лак ${fmtPrice(lacquer, currency)}`;
-  const lines = quote.rows.map(({ name, qty, price }) =>
-    `${name}${qty !== 1 ? ` (${fmtNum(qty)} шт.)` : ''} — ${prices(price.oil, price.lacquer)}`);
+export function quoteTotalOptions(quote) {
   const { oil, lacquer } = quote.price;
-  if (quote.hasDiscount) {
-    const off = (value) => value ? '−' + fmtPrice(value, currency) : fmtPrice(0, currency);
-    lines.push(`Скидка — масло-воск ${off(oil.discount)} · лак ${off(lacquer.discount)}`);
+  // НПД начисляется с полученной суммы. Округление вверх сохраняет целевой остаток.
+  const covered = (amount, rate) => Math.ceil(Math.max(0, amount) * 100 / (100 - rate));
+  return [
+    { id: 'base', label: quote.hasDiscount ? 'Итого без скидки' : 'Итого',
+      price: { oil: oil.gross ?? oil.final, lacquer: lacquer.gross ?? lacquer.final } },
+    { id: 'discount', label: 'Итого со скидкой', available: quote.hasDiscount,
+      price: { oil: oil.final, lacquer: lacquer.final } },
+    { id: 'individual', label: 'К оплате физлицом', method: 'Наличными или переводом',
+      price: { oil: covered(oil.final, 4), lacquer: covered(lacquer.final, 4) } },
+    { id: 'business', label: 'К оплате организацией / ИП', method: 'Оплата по счёту',
+      price: { oil: covered(oil.final, 6), lacquer: covered(lacquer.final, 6) } },
+  ];
+}
+
+export function quoteTotalRows(quote) {
+  const options = quoteTotalOptions(quote);
+  const selected = options.filter(({ id, available }) => available !== false && quote.selectedTotals?.includes(id));
+  if (!selected.length) selected.push(options[quote.hasDiscount ? 1 : 0]);
+  const adjusted = selected.some(({ id }) => id !== 'base');
+  const { oil, lacquer } = quote.price;
+  const discount = quote.hasDiscount && adjusted ? [{
+    id: 'saving', label: 'Скидка', price: { oil: -oil.discount, lacquer: -lacquer.discount },
+  }] : [];
+  return [...discount, ...selected];
+}
+
+export function quoteText(quote, currency, withTotal = true, omitTotalId = null) {
+  const prices = ({ oil, lacquer }) => `масло-воск ${fmtPrice(oil, currency)} · лак ${fmtPrice(lacquer, currency)}`;
+  const lines = quote.rows.map(({ name, qty, price }) =>
+    `${name}${qty !== 1 ? ` (${fmtNum(qty)} шт.)` : ''} — ${prices(price)}`);
+  for (const { id, label, method, price } of quoteTotalRows(quote)) {
+    if (id !== omitTotalId && (withTotal || id === 'saving' || method)) {
+      lines.push(`${label}${method ? ` (${method.toLowerCase()})` : ''} — ${prices(price)}`);
+    }
   }
-  if (withTotal) lines.push(`Итого${quote.hasDiscount ? ' со скидкой' : ''} — ${prices(oil.final, lacquer.final)}`);
   return lines.join('\n');
 }
 

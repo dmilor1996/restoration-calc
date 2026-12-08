@@ -1,13 +1,13 @@
 import { html, useEffect, useRef, useState } from './vendor/preact-htm.js';
-import { fmtNum, fmtPrice, quoteText } from './calc.js?v=16';
+import { fmtNum, fmtPrice, quoteText, quoteTotalOptions, quoteTotalRows } from './calc.js?v=17';
 import { copyText, Icon, Num, Select, Text } from './ui.js';
-import { renderQuotePng } from './quote-image.js?v=16';
+import { renderQuotePng } from './quote-image.js?v=17';
 
 const UNITS = [{ value: 'percent', label: '%' }, { value: 'rub', label: 'Сумма' }];
 const PNG_NAME = 'Расчёт стоимости.png';
 const COLS = ['oil', 'lacquer'];
-const priceCells = (price, currency, minus = false) => COLS.map((coat) => html`
-  <td key=${coat}>${minus && price[coat] ? '−' : ''}${fmtPrice(price[coat], currency)}</td>`);
+const priceCells = (price, currency) => COLS.map((coat) => html`
+  <td key=${coat}>${fmtPrice(price[coat], currency).replace(/^-/, '−')}</td>`);
 
 function AuthorForm({ author, onSave, onCancel }) {
   const [name, setName] = useState(author.name);
@@ -59,7 +59,11 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
   const native = window.Capacitor?.Plugins?.WorkshopQuote;
   const shareData = preview ? { files: [preview.file] } : null;
   const shareable = shareData && (native || navigator.canShare?.(shareData));
-  const { oil, lacquer } = quote.price;
+  const totalRows = quoteTotalRows(quote);
+  const selected = totalRows.filter(({ id }) => id !== 'saving').map(({ id }) => id);
+  const toggleTotal = (id, checked) => upDraft((d) => {
+    d.quoteTotals = checked ? [...selected, id] : selected.filter((key) => key !== id);
+  });
 
   const generate = async () => {
     if (!ready) {
@@ -107,11 +111,13 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
           ${quote.rows.map(({ item, name, qty, price }) => html`
             <tr key=${item.id}><th scope="row">${name}${qty !== 1 ? html`<small>${fmtNum(qty)} шт.</small>` : null}</th>
               ${priceCells(price, cur)}</tr>`)}
-          ${quote.hasDiscount ? html`<tr class="quote__off"><th scope="row">Скидка</th>
-            ${priceCells({ oil: oil.discount, lacquer: lacquer.discount }, cur, true)}</tr>` : null}
         </tbody>
-        <tfoot><tr><th scope="row">${quote.hasDiscount ? 'Итого со скидкой' : 'Итого'}</th>
-          ${priceCells({ oil: oil.final, lacquer: lacquer.final }, cur)}</tr></tfoot>
+        <tfoot>
+          ${totalRows.map(({ id, label, method, price }) => html`<tr key=${id} class=${id === 'saving' ? 'quote__off' : ''}>
+            <th scope="row">${label}${method ? html`<small>${method}</small>` : null}</th>
+            ${priceCells(price, cur)}
+          </tr>`)}
+        </tfoot>
       </table>
       <div class="fields fields--pair quote__discount">
         <${Num} label="Скидка на заказ" suffix=${discount.unit === 'rub' ? cur : '%'} decimal=${discount.unit !== 'rub'}
@@ -119,8 +125,17 @@ export function QuoteCard({ quote, settings, discount, upDraft, upSettings, toas
         <${Select} label="Единица скидки" options=${UNITS} value=${discount.unit}
           onChange=${(unit) => upDraft((d) => { d.discount = { unit, value: '' }; })} />
       </div>
+      <fieldset class="quote__totals">
+        <legend>Итоги в расчёте для клиента</legend>
+        ${quoteTotalOptions(quote).map(({ id, label, available }) => html`<label key=${id} class="quote__include">
+          <input type="checkbox" checked=${selected.includes(id)} disabled=${available === false || (selected.length === 1 && selected[0] === id)}
+            onChange=${(e) => toggleTotal(id, e.currentTarget.checked)} />
+          ${label}
+        </label>`)}
+        <p class="quote__hint">Для физлица и организации НПД учтён в сумме к оплате. Скидка применяется до расчёта этой суммы.</p>
+      </fieldset>
       ${quote.incomplete ? html`<p class="quote__hint">Заполните размеры остальных изделий или удалите пустые позиции, чтобы отправить полный расчёт.</p>` : null}
-      ${onInclude && quote.rows.length > 1 ? html`<label class="quote__include">
+      ${onInclude ? html`<label class="quote__include">
         <input type="checkbox" checked=${include} disabled=${quote.incomplete} onChange=${(e) => onInclude(e.currentTarget.checked)} />
         Добавить разбивку в текст для клиента
       </label>` : null}

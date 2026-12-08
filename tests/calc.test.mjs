@@ -2,13 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   num, itemGeometry, faceArea, shapeSides, shapeOutline, polyArea, setSideLength, measurePolySide, measuredSideError, clearPolyMeasurements, setPolyMeasurement, fitMeasuredPolygon, offsetLPolygon, solveOrthogonalPolygon, orthogonalGeometry,
-  calcTotals, calcCost, calcQuote, quoteText, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
+  calcTotals, calcCost, calcQuote, quoteText, quoteTotalRows, materialCostPerM2, factSummary, aggregateStats, sandHours, upsertRecent, roundDir, pickTier, tierLabel, roundTo, renderTemplate, templateVars, usedKeys, plural,
 } from '../js/calc.js';
 import { defaultSettings, defaultDraft, newItem, normalizeDraft, normalizeSettings, DEFAULT_TEMPLATES } from '../js/defaults.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 const item = (shape, props) => ({ ...newItem('surfaces', shape, defaultSettings()), ...props });
 const draftWith = (surfaces, stairs = []) => ({ ...defaultDraft(defaultSettings()), surfaces, stairs, mode: surfaces.length || !stairs.length ? 'surfaces' : 'stairs' });
+
+test('Варианты цены учитывают скидку до расчёта НПД и показываются по выбору', () => {
+  const draft = defaultDraft(defaultSettings());
+  draft.surfaces[0] = { ...draft.surfaces[0], l: 2100, w: 990 };
+  draft.manual = { oil: 126000, lacquer: 153000 };
+  draft.discount = { unit: 'percent', value: 20 };
+  const totals = calcTotals(draft, defaultSettings());
+  const quote = calcQuote(draft, totals, () => 'Столешница');
+  assert.deepEqual(quoteTotalRows(quote).map(({ id }) => id), ['saving', 'discount']);
+  const all = { ...quote, selectedTotals: ['base', 'discount', 'individual', 'business'] };
+  assert.deepEqual(quoteTotalRows(all).map(({ id, price }) => [id, price.oil, price.lacquer]), [
+    ['saving', -25200, -30600], ['base', 126000, 153000], ['discount', 100800, 122400],
+    ['individual', 105000, 127500], ['business', 107235, 130213],
+  ]);
+  const business = { ...quote, selectedTotals: ['business'] };
+  assert.match(quoteText(business, '₽'), /Оплата по счёту/i);
+  assert.doesNotMatch(quoteText(business, '₽'), /К оплате физлицом|Итого без скидки|Итого со скидкой/);
+  assert.deepEqual(quoteTotalRows({ ...quote, hasDiscount: false, selectedTotals: ['discount'] }).map(({ id }) => id), ['base']);
+});
 
 test('Разбивка учитывает количество, ручной итог и скидку, суммы сходятся до рубля', () => {
   const settings = defaultSettings();

@@ -1,4 +1,4 @@
-import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, shapeOutline, shapeSides } from './calc.js?v=16';
+import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, quoteTotalRows, shapeOutline, shapeSides } from './calc.js?v=17';
 
 const WIDTH = 900;
 const MARGIN = 42;
@@ -188,11 +188,29 @@ export function layoutQuoteDimensions(points, sizes, measure, { open = false, si
   return { labels, height };
 }
 
-function frame(points, maxWidth, maxDepth) {
+function boundsOf(points) {
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
   const left = Math.min(...xs), top = Math.min(...ys);
   const width = Math.max(...xs) - left, height = Math.max(...ys) - top;
-  const scale = Math.min(maxWidth / width, maxDepth / height);
+  return { left, top, width, height };
+}
+
+/** Общий масштаб основных видов. Увеличенные фрагменты масштабируются отдельно. */
+export function quoteDrawingScale(items, outlines) {
+  const sizes = items.map((item, i) => {
+    if (item.shape === 'circle') {
+      const diameter = num(item.d);
+      return diameter > 0 ? 170 / diameter : Infinity;
+    }
+    if (!outlines[i].valid) return Infinity;
+    const { width, height } = boundsOf(outlines[i].pts);
+    return Math.min(570 / width, 154 / height);
+  });
+  return Math.min(Infinity, ...sizes);
+}
+
+function frame(points, scale) {
+  const { left, top, width, height } = boundsOf(points);
   return { width: width * scale, depth: height * scale, points: points.map((p) => ({
     x: DRAW_WIDTH / 2 + (p.x - left - width / 2) * scale,
     y: DRAW_HEIGHT / 2 + (p.y - top - height / 2) * scale,
@@ -221,9 +239,13 @@ export function quoteDetailRuns(points) {
   return runs;
 }
 
-function prepareDrawing(ctx, item, outline, sides) {
+function prepareDrawing(ctx, item, outline, sides, scale) {
+  if (item.shape === 'circle' && num(item.d) > 0) {
+    const diameter = num(item.d) * scale;
+    return { points: [], labels: [], details: [], height: DRAW_HEIGHT, depth: diameter, radius: diameter / 2 };
+  }
   if (!outline.valid) return { points: [], labels: [], details: [], height: item.shape === 'custom' ? 152 : DRAW_HEIGHT };
-  const base = frame(outline.pts, 570, 154);
+  const base = frame(outline.pts, scale);
   const { points } = base;
   const sizes = item.shape === 'rect' ? sides.slice(0, 2) : sides;
   ctx.font = '700 23px system-ui, sans-serif';
@@ -232,7 +254,8 @@ function prepareDrawing(ctx, item, outline, sides) {
   const runs = item.shape === 'poly' ? quoteDetailRuns(points) : [];
   const details = runs.map((run) => {
     const vertices = [...run, (run.at(-1) + 1) % points.length].map((i) => points[i]);
-    const detail = frame(vertices, 400, 140);
+    const { width, height } = boundsOf(vertices);
+    const detail = frame(vertices, Math.min(400 / width, 140 / height));
     const sizes = run.map((i) => sides[i]);
     return { ...detail, sizes, vertices, ...layoutQuoteDimensions(detail.points, sizes, measure, { open: true, sign }) };
   });
@@ -247,7 +270,9 @@ function axisDimension(ctx, cx, cy, radius, label) {
   ctx.lineWidth = 1.5;
   line(ctx, { x: cx - radius, y: cy }, { x: cx + radius, y: cy });
   for (const x of [cx - radius, cx + radius]) line(ctx, { x: x - 4, y: cy + 5 }, { x: x + 4, y: cy - 5 });
-  text(ctx, label, cx, cy - 15, { size: 23, bold: true, align: 'center' });
+  const labelY = cy - 18;
+  box(ctx, cx - 64, labelY - 13, 128, 26, COLOR.white, 6);
+  text(ctx, label, cx, labelY, { size: 23, bold: true, align: 'center', max: 120 });
 }
 
 function drawDimensionLeaders(ctx, labels) {
@@ -306,12 +331,12 @@ function drawDetails(ctx, details, top, pattern) {
 function drawing(ctx, item, sides, layout, y, pattern) {
   const cx = DRAW_WIDTH / 2, cy = DRAW_HEIGHT / 2;
   const circle = item.shape === 'circle' && num(item.d) > 0;
-  const { points, labels, details, height, mainHeight, width, depth } = layout;
+  const { points, labels, details, height, mainHeight, width, depth, radius } = layout;
   ctx.save();
   ctx.translate(INSET, y);
   box(ctx, 0, 0, DRAW_WIDTH, height, COLOR.drawing, 10);
   const path = new Path2D();
-  if (circle) path.arc(cx, cy, 85, 0, Math.PI * 2);
+  if (circle) path.arc(cx, cy, radius, 0, Math.PI * 2);
   else if (points.length) {
     points.forEach((p, i) => { if (i) path.lineTo(p.x, p.y); else path.moveTo(p.x, p.y); });
     path.closePath();
@@ -332,7 +357,7 @@ function drawing(ctx, item, sides, layout, y, pattern) {
   watermark(ctx, pattern, mainHeight ?? height, {
     outline: circle || points.length ? path : null, shallow: depth < 66,
   });
-  if (circle) axisDimension(ctx, cx, cy, 85, `⌀ ${fmtNum(item.d)}`);
+  if (circle) axisDimension(ctx, cx, cy, radius, `⌀ ${fmtNum(item.d)}`);
   else if (!points.length) text(ctx, 'Размеры контура не заданы', cx, height / 2 + 30,
     { size: 21, color: COLOR.muted, align: 'center' });
   else {
@@ -344,19 +369,21 @@ function drawing(ctx, item, sides, layout, y, pattern) {
 }
 
 export function renderQuotePng(quote, currency, author) {
-  const discounted = quote.hasDiscount;
+  const totalRows = quoteTotalRows(quote);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const rows = quote.rows.map((row) => {
+  const items = quote.rows.map(({ item }) => item);
+  const outlines = items.map(shapeOutline);
+  const drawingScale = quoteDrawingScale(items, outlines);
+  const rows = quote.rows.map((row, i) => {
     const { item } = row;
     const sides = shapeSides(item);
-    const outline = shapeOutline(item);
-    const layout = prepareDrawing(ctx, item, outline, sides);
+    const layout = prepareDrawing(ctx, item, outlines[i], sides, drawingScale);
     return { ...row, sides, layout, height: layout.height + 163 };
   });
   const verticalMargin = 20;
   const totalsY = verticalMargin + rows.reduce((height, row) => height + row.height + 16, 0);
-  const totalHeight = discounted ? 210 : 157;
+  const totalHeight = 103 + totalRows.length * 54;
   const height = totalsY + totalHeight + verticalMargin;
   const scale = Math.min(1, 15000 / height, Math.sqrt(14000000 / (WIDTH * height)));
   canvas.width = Math.ceil(WIDTH * scale);
@@ -367,10 +394,10 @@ export function renderQuotePng(quote, currency, author) {
   const pattern = signaturePattern(ctx, author);
 
   const oilX = 570;
-  const prices = (price, y, { bold = true, color = COLOR.ink, minus = false } = {}) => {
+  const prices = (price, y, { bold = true, color = COLOR.ink } = {}) => {
     for (const [coat, x] of [['oil', oilX], ['lacquer', RIGHT]]) {
       const value = price[coat];
-      text(ctx, (minus && value ? '−' : '') + fmtPrice(value, currency), x, y,
+      text(ctx, fmtPrice(value, currency).replace(/^-/, '−'), x, y,
         { color, bold, align: 'right', size: 30, max: 232 });
     }
   };
@@ -385,7 +412,9 @@ export function renderQuotePng(quote, currency, author) {
     box(ctx, MARGIN, y, WIDTH - MARGIN * 2, height, COLOR.white);
     text(ctx, name, INSET, y + 35, { size: 34, bold: true, max: RIGHT - INSET });
     const meta = [`${fmtNum(qty)} шт.`, `${fmtArea(area)} м²`];
-    if (layout.points.length || item.shape === 'circle') meta.push('размеры в мм');
+    if (layout.points.length || layout.radius) {
+      meta.push(quote.rows.length > 1 ? 'мм · общий масштаб' : 'размеры в мм');
+    }
     if (item.bothSides) meta.push('две стороны');
     if (itemGeometry(item).edge > 0) meta.push(`торцы ${fmtNum(item.thickness)} мм`);
     text(ctx, meta.filter(Boolean).join(' · '), INSET, y + 73,
@@ -398,15 +427,16 @@ export function renderQuotePng(quote, currency, author) {
 
   box(ctx, MARGIN, totalsY, WIDTH - MARGIN * 2, totalHeight, COLOR.white);
   columns(totalsY + 36);
-  if (discounted) {
-    text(ctx, 'Скидка', INSET, totalsY + 84, { color: COLOR.accent });
-    prices({ oil: quote.price.oil.discount, lacquer: quote.price.lacquer.discount }, totalsY + 84,
-      { color: COLOR.accent, minus: true, bold: false });
-  }
-  const finalY = totalsY + (discounted ? 152 : 100);
-  rule(ctx, finalY - 30);
-  text(ctx, discounted ? 'Итого со скидкой' : 'Итого', INSET, finalY, { size: 28, bold: true, max: 265 });
-  prices({ oil: quote.price.oil.final, lacquer: quote.price.lacquer.final }, finalY);
+  totalRows.forEach(({ id, label, method, price }, i) => {
+    const rowY = totalsY + 98 + i * 54;
+    const saving = id === 'saving';
+    const color = saving ? COLOR.accent : COLOR.ink;
+    rule(ctx, rowY - 27);
+    text(ctx, label, INSET, rowY - (method ? 8 : 0),
+      { size: 24, bold: !saving, max: 264, color });
+    if (method) text(ctx, method, INSET, rowY + 14, { size: 17, color: COLOR.muted, max: 264 });
+    prices(price, rowY, { bold: !saving, color });
+  });
 
   return new Promise((resolve, reject) => canvas.toBlob((blob) => {
     if (blob) resolve(blob);

@@ -1107,3 +1107,7 @@ html.is-locked { overflow: hidden; }
 .quote__author-link { margin-top: 10px; }
 .quote__preview { margin-top: 12px; max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .quote__preview img { display: block; width: 100%; height: auto; }
+
+
+.quote__totals { margin: 16px 0 0; padding: 4px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.quote__totals legend { padding: 0 4px; font-weight: 700; font-size: 13px; }

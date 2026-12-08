@@ -2,18 +2,18 @@ import { html, render, useState, useEffect, useRef, useMemo } from './vendor/pre
 import {
   num, itemGeometry, shapeSides, shapeOutline, sectionArea, calcTotals, calcCost, travelPlan, factSummary, sortedTiers,
   materialsOfKind, pickMaterial, materialCostPerM2, upsertRecent, orderServices, aggregateStats,
-  templateVars, templateParts, usedKeys, normKey, calcQuote, quoteText,
+  templateVars, templateParts, usedKeys, normKey, calcQuote, quoteText, quoteTotalRows,
   fmtArea, fmtInt, fmtNum, fmtPrice, plural,
-} from './calc.js?v=16';
+} from './calc.js?v=17';
 import { uid, newItem, defaultDraft, normalizeSettings, normalizeDraft, DEFAULT_TEMPLATES } from './defaults.js';
 import {
   loadSettings, saveSettings, loadDraft, saveDraft, loadOrders, saveOrders, loadRecent, saveRecent, loadTheme, saveTheme,
   cloudConfigured, initCloud, pushSettings, pushOrder, signIn, signOutCloud,
 } from './store.js';
 import { Icon, Num, Text, Stepper, Switch, AutoText, Select, copyText } from './ui.js';
-import { Diagram, PolyEditor } from './diagram.js?v=16';
-import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=16';
-import { QuoteCard } from './quote.js?v=16';
+import { Diagram, PolyEditor } from './diagram.js?v=17';
+import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=17';
+import { QuoteCard } from './quote.js?v=17';
 
 // ── Справочники ─────────────────────────────────────────────────
 
@@ -614,7 +614,17 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
   const order = variant === 'order';
   const quote = useMemo(() => calcQuote(draft, totals, (item) => KINDS[totals.mode].names[item.shape] || 'Изделие'), [draft, totals]);
   const hasPriceText = textsOpen && settings.templates.some((tpl) => usedKeys(tpl.body, vars).some((key) => key === 'лак' || key === 'масло'));
-  const breakdown = includeBreakdown && !quote.incomplete && quote.rows.length > 1 ? quoteText(quote, settings.currency, false) : '';
+  const withBreakdown = includeBreakdown && !quote.incomplete && quote.rows.length > 0;
+  const primaryTotal = withBreakdown ? quoteTotalRows(quote).find(({ id }) => id !== 'saving') : null;
+  const breakdown = primaryTotal ? quoteText(quote, settings.currency, true, primaryTotal.id) : '';
+  const displayPrice = (coat) => {
+    const amount = fmtPrice(primaryTotal.price[coat], settings.currency);
+    const detail = primaryTotal.method
+      ? `${primaryTotal.label.toLowerCase()}, ${primaryTotal.method.toLowerCase()}`
+      : quote.hasDiscount && (primaryTotal.id === 'base' ? 'без скидки' : 'со скидкой');
+    return detail ? `${amount} (${detail})` : amount;
+  };
+  const templateValues = primaryTotal ? { ...vars, 'масло': displayPrice('oil'), 'лак': displayPrice('lacquer') } : vars;
 
   useEffect(() => {
     if (focusQuote) document.getElementById('quote-title')?.scrollIntoView({ block: 'center' });
@@ -669,7 +679,7 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
         ${textsOpen ? html`
           ${order ? html`<button type="button" class="link-btn link-btn--block" onClick=${() => onTextsOpen(false)}>Скрыть тексты для клиента</button>` : null}
           ${settings.templates.map((tpl) => html`
-            <${TemplateCard} key=${tpl.id} tpl=${tpl} vars=${vars} settings=${settings} upSettings=${upSettings} toast=${toast}
+            <${TemplateCard} key=${tpl.id} tpl=${tpl} vars=${templateValues} settings=${settings} upSettings=${upSettings} toast=${toast}
               phone=${draft.client.phone} breakdown=${breakdown} />`)}`
           : html`
           <div class="card tpl tpl--hidden">
