@@ -20,7 +20,7 @@ test('Варианты цены учитывают скидку до расчё�
   assert.deepEqual(quoteTotalRows(quote).map(({ id }) => id), ['saving', 'discount']);
   const all = { ...quote, selectedTotals: ['base', 'discount', 'individual', 'business'] };
   assert.deepEqual(quoteTotalRows(all).map(({ id, price }) => [id, price.oil, price.lacquer]), [
-    ['saving', -25200, -30600], ['base', 126000, 153000], ['discount', 100800, 122400],
+    ['base', 126000, 153000], ['saving', -25200, -30600], ['discount', 100800, 122400],
     ['individual', 105000, 127500], ['business', 107235, 130213],
   ]);
   const business = { ...quote, selectedTotals: ['business'] };
