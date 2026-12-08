@@ -450,7 +450,8 @@ export function quoteTotalRows(quote) {
   const discount = quote.hasDiscount && adjusted ? [{
     id: 'saving', label: 'Скидка', price: { oil: -oil.discount, lacquer: -lacquer.discount },
   }] : [];
-  return [...discount, ...selected];
+  const base = selected.find(({ id }) => id === 'base');
+  return [...(base ? [base] : []), ...discount, ...selected.filter(({ id }) => id !== 'base')];
 }
 
 export function quoteText(quote, currency, withTotal = true, omitTotalId = null) {
