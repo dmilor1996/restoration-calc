@@ -4,16 +4,16 @@ import {
   materialsOfKind, pickMaterial, materialCostPerM2, upsertRecent, orderServices, aggregateStats,
   templateVars, templateParts, usedKeys, normKey, calcQuote, quoteText, quoteTotalRows,
   fmtArea, fmtInt, fmtNum, fmtPrice, plural,
-} from './calc.js?v=17';
+} from './calc.js?v=18';
 import { uid, newItem, defaultDraft, normalizeSettings, normalizeDraft, DEFAULT_TEMPLATES } from './defaults.js';
 import {
   loadSettings, saveSettings, loadDraft, saveDraft, loadOrders, saveOrders, loadRecent, saveRecent, loadTheme, saveTheme,
   cloudConfigured, initCloud, pushSettings, pushOrder, signIn, signOutCloud,
 } from './store.js';
 import { Icon, Num, Text, Stepper, Switch, AutoText, Select, copyText } from './ui.js';
-import { Diagram, PolyEditor } from './diagram.js?v=17';
-import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=17';
-import { QuoteCard } from './quote.js?v=17';
+import { Diagram, PolyEditor } from './diagram.js?v=18';
+import { NormPanel, CostPage, FactSection, startFact, StatsPage } from './cost.js?v=18';
+import { QuoteCard } from './quote.js?v=18';
 
 // ── Справочники ─────────────────────────────────────────────────
 
@@ -129,9 +129,9 @@ function ItemCard({ item, kind, index, onChange, onDelete, onDuplicate, onEditPo
 
       <div class="shape-seg" role="radiogroup" aria-label="Форма">
         ${SHAPES.map((s) => html`
-          <button type="button" role="radio" aria-checked=${item.shape === s.id ? 'true' : 'false'} title=${s.label}
+          <button type="button" role="radio" aria-checked=${item.shape === s.id ? 'true' : 'false'} aria-label=${s.label} title=${s.label}
             class=${'shape-seg__btn' + (item.shape === s.id ? ' is-on' : '')} onClick=${() => setShape(s.id)}>
-            ${Icon[s.id]()}<span>${s.label}</span>
+            ${Icon[s.id]()}<span>${s.label}</span><small aria-hidden="true">${['Прям.','Круг','Трап.','Контур','м²'][SHAPES.indexOf(s)]}</small>
           </button>`)}
       </div>
 
@@ -652,10 +652,10 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
           <div class="calc-top">
             <${ModeSwitch} draft=${draft} settings=${settings} upDraft=${upDraft} />
             ${!order ? html`
-              <button type="button" class="clear-btn" onClick=${onNew} title="Очистить всё и начать новый расчёт">
+              <button type="button" class="clear-btn" aria-label="Очистить всё" onClick=${onNew} title="Очистить всё и начать новый расчёт">
                 ${Icon.reset()}<span>Очистить всё</span>
               </button>` : html`
-              <button type="button" class="clear-btn" onClick=${() => onCalcOpen(false)} title="Свернуть расчёт">
+              <button type="button" class="clear-btn" aria-label="Свернуть расчёт" onClick=${() => onCalcOpen(false)} title="Свернуть расчёт">
                 ${Icon.up()}<span>Свернуть расчёт</span>
               </button>`}
           </div>
@@ -663,12 +663,6 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
             upDraft=${upDraft} withUndo=${withUndo} onEditPoly=${onEditPoly} />
           <${Finish} no=${order ? n(3) : '02'} draft=${draft} settings=${settings} upDraft=${upDraft} />
           <${Extras} no=${order ? n(4) : '03'} draft=${draft} settings=${settings} upDraft=${upDraft} />`}
-        ${!order ? html`
-          <div class="card savecard">
-            <div><h3>Сохранить расчёт</h3><p>Он появится во вкладке «Заказы», и к нему можно будет вернуться. Клиента и факт выполнения добавите там.</p></div>
-            <button type="button" class="btn btn--primary" disabled=${!(totals.area.total > 0)} onClick=${onSave}>
-              ${Icon.save()}<span>Сохранить в заказы</span></button>
-          </div>` : null}
       </div>
 
       <aside class="layout__aside" id="summary" ref=${summaryRef}>
@@ -689,7 +683,7 @@ function CalcPage({ variant = 'scratch', draft, settings, totals, vars, cost, hi
       </aside>
     </div>
 
-    <div class=${'bar' + (barHidden ? ' is-hidden' : '')}>
+    <div class=${'bar' + (barHidden || !totals.area.total ? ' is-hidden' : '')} inert=${barHidden || !totals.area.total ? '' : undefined}>
       <div class="bar__price"><span>Лак</span><b>${fmtPrice(totals.price.lacquer.final, settings.currency)}</b></div>
       <div class="bar__price"><span>Масло</span><b>${fmtPrice(totals.price.oil.final, settings.currency)}</b></div>
       <button type="button" class="btn btn--primary bar__btn"
@@ -1217,6 +1211,14 @@ function SettingsNav({ tab }) {
 
 // ── Приложение ──────────────────────────────────────────────────
 
+const inWorkshop = document.body.hasAttribute('data-workshop');
+const backToWorkshop = (() => {
+  if (inWorkshop) try {
+    const last = sessionStorage.getItem('workshop.return') || '';
+    if (/^#(projects(\/[a-f0-9-]+)?|today|calculator)$/.test(last)) return 'index.html'+last;
+  } catch {}
+  return 'index.html#calculator';
+})();
 const TABS = [['calc', 'Расчёт'], ['orders', 'Заказы'], ['stats', 'Статистика'], ['prices', 'Настройки']];
 const ROUTES = ['calc', 'orders', 'stats', 'prices', 'cost', 'texts'];
 const THEMES = ['auto', 'light', 'dark'];
@@ -1235,12 +1237,30 @@ const orderTotals = (t) => ({
 
 function App() {
   const [settings, setSettings] = useState(loadSettings);
-  const [draft, setDraft] = useState(() => loadDraft(settings));
+  const [draft, setDraft] = useState(() => {
+    const previous = loadDraft(settings);
+    if (inWorkshop && location.hash === '#quick') {
+      history.replaceState(null, '', '#calc');
+      try {
+        const incoming = JSON.parse(sessionStorage.getItem('workshop.transfer'));
+        sessionStorage.removeItem('workshop.transfer');
+        if (incoming && calcTotals(incoming,settings).area.total > 0) {
+          const original = localStorage.getItem('rc.draft.v1');
+          if (original) localStorage.setItem('workshop.previousDraft',original);
+          return normalizeDraft(incoming,settings);
+        }
+      } catch { /* Keep the original if the transfer failed. */ }
+    }
+    return previous;
+  });
+  const [previousDraft,setPreviousDraft]=useState(()=>{
+    try { return inWorkshop && JSON.parse(localStorage.getItem('workshop.previousDraft')); } catch { return null; }
+  });
   const [orders, setOrders] = useState(loadOrders);
   const [recent, setRecent] = useState(loadRecent);
   const [route, setRoute] = useState(parseHash);
   const [ordersView, setOrdersView] = useState('quotes');
-  const [theme, setTheme] = useState(loadTheme);
+  const [theme, setTheme] = useState(() => inWorkshop ? document.documentElement.dataset.theme || 'auto' : loadTheme());
   const [cloud, setCloud] = useState({ status: cloudConfigured ? 'init' : 'off', user: null });
   const [toastState, setToastState] = useState(null);
   const [hideCost, setHideCost] = useState(() => { try { return localStorage.getItem('rc.hideCost') === '1'; } catch { return false; } });
@@ -1287,6 +1307,7 @@ function App() {
     const entry = { rid: d.rid, updatedAt: Date.now(), draft: structuredClone(d), totals: orderTotals(t), orderId: extra.orderId || (same ? prev.orderId : undefined) };
     const next = upsertRecent(recentRef.current, entry);
     recentRef.current = next;
+    saveRecent(next);
     setRecent(next);
   };
   useEffect(() => {
@@ -1434,6 +1455,7 @@ function App() {
     const root = document.documentElement;
     if (theme === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
     saveTheme(theme);
+    if (inWorkshop) try { localStorage.setItem('workshop.theme.v1', theme); } catch {}
   }, [theme]);
 
   const ThemeIcon = theme === 'auto' ? Icon.auto : theme === 'light' ? Icon.sun : Icon.moon;
@@ -1443,13 +1465,13 @@ function App() {
   return html`
     <header class="top">
       <div class="top__in">
-        <a class="brand" href="#calc" aria-label="Расчёт реставрации">
+        <a class="brand" href=${inWorkshop ? backToWorkshop : '#calc'} aria-label=${inWorkshop ? 'Моя мастерская' : 'Расчёт реставрации'}>
+          ${inWorkshop && html`<span aria-hidden="true">←</span>`}
           <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-            <rect x="1" y="1" width="30" height="30" rx="9" />
-            <circle cx="16" cy="16" r="2.2" />
-            <path d="M16 10.2a5.8 5.8 0 1 1-5.8 5.8M25.4 16A9.4 9.4 0 1 1 16 6.6" />
+            <rect x="1" y="1" width="30" height="30" rx="8"/>
+            <path d="M7 21l9-13 9 13 M11 21l5-7 5 7 M14 24h8"/>
           </svg>
-          <span class="brand__text">Реставрация<i>расчёт стоимости</i></span>
+          <span class="brand__text">Моя мастерская</span>
         </a>
         <nav class="tabs" aria-label="Разделы">
           ${TABS.map(([id, label]) => html`
@@ -1466,6 +1488,14 @@ function App() {
     </header>
 
     <main class="wrap">
+      ${tab==='calc' && previousDraft && html`<div class="notice draft-return">
+        <button class="link-btn" onClick=${()=>{
+          commitRecent();withUndo('Предыдущий черновик восстановлен');
+          setDraft(normalizeDraft(previousDraft,settings));
+          setPreviousDraft(null);localStorage.removeItem('workshop.previousDraft');
+        }}>Вернуть прежний черновик</button>
+        <button class="icon-btn" aria-label="Убрать прежний черновик" onClick=${()=>{setPreviousDraft(null);localStorage.removeItem('workshop.previousDraft');}}>${Icon.x()}</button>
+      </div>`}
       ${tab === 'calc' ? html`
         <${CalcPage} draft=${draft} settings=${settings} totals=${totals} vars=${vars} cost=${cost} hideCost=${hideCost} onHideCost=${onHideCost}
           upDraft=${upDraft} upSettings=${upSettings} withUndo=${withUndo} toast=${toast} onNew=${onNew} onSave=${onSave} />` : null}
@@ -1501,6 +1531,6 @@ function App() {
 
 render(html`<${App} />`, document.getElementById('app'));
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if (!inWorkshop && 'serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
