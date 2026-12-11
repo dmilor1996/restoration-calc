@@ -4,21 +4,21 @@
 
 ## Начало сессии
 
-На подготовленном ноутбуке рабочая копия находится в `C:\Projects\restoration-calc`. У Android и сайта разные ветки. На 30 ноября 2026 года Android продолжается в `work/material-mixing`, сайт публикуется из `main`. В PowerShell из корня проекта выполните:
+На подготовленном ноутбуке рабочая копия находится в `C:\Projects\workshop-ui`. У Android и сайта разные ветки. На 12 декабря 2026 года Android продолжается в `work/workshop-ui`, сайт публикуется из `main`. В PowerShell из корня проекта выполните:
 
 ```powershell
 git status --short --branch
 git fetch origin
 git worktree list
 git branch -avv
-git log -5 --oneline --decorate origin/work/material-mixing
-git show origin/work/material-mixing:PROJECT_STATUS.md
+git log -5 --oneline --decorate origin/work/workshop-ui
+git show origin/work/workshop-ui:PROJECT_STATUS.md
 ```
 
 Сверьте HEAD, локальные коммиты и ожидаемую рабочую ветку. Если ветка переехала, проверьте историю и открытые PR. Для новой задачи выберите отдельное имя и проверенную исходную версию. Например, следующая команда создаст независимую копию от актуальной Android-линии, даже если на ноутбуке открыт сайт или есть незаконченные правки:
 
 ```powershell
-git worktree add -b work/my-task ..\workshop-my-task origin/work/material-mixing
+git worktree add -b work/my-task ..\workshop-my-task origin/work/workshop-ui
 Set-Location ..\workshop-my-task
 .\dev.ps1 doctor
 ```

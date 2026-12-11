@@ -1,6 +1,6 @@
 # Среда разработки Windows
 
-Рабочая копия на этом ПК — C:\Projects\restoration-calc. Все команды ниже выполняются в PowerShell из корня. dev.ps1 вызывает Python 3 и передаёт код завершения. В среде с ограничением на запуск ps1 тот же интерфейс доступен через `py -3 tools/workshop.py verify`. Глобальные переменные среды задавать для этого не требуется.
+Рабочая копия на этом ПК — C:\Projects\workshop-ui. Все команды ниже выполняются в PowerShell из корня. dev.ps1 вызывает Python 3 и передаёт код завершения. В среде с ограничением на запуск ps1 тот же интерфейс доступен через `py -3 tools/workshop.py verify`. Глобальные переменные среды задавать для этого не требуется.
 
 ## Восстановление на другом ПК
 
@@ -43,10 +43,10 @@ $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 
 В [workflow Android APK](../.github/workflows/android.yml) GitHub Actions получает номер запуска, задаёт версию `1.0.<номер>` и передаёт номер в Gradle, который прибавляет 100 к `versionCode`. При доступном ключе создаётся подписанный release APK. Без ключа workflow собирает debug. Локальная сборка без переменных версии получает имя `1.0` и код 1. Версию конкретного выпуска проверяйте в манифесте собранного файла.
 
-Артефакт `Restoration-apk` хранится в Actions 30 дней. Для принятой версии сохраните подписанный APK отдельно, вместе с номером выпуска, SHA-256 файла и исходным коммитом. Установка поверх прежней версии требует совместимого сертификата и кода версии. На этом ноутбуке контрольный выпуск расположен в `artifacts/release-v62/Restoration.apk`. Проверка его файла и метаданных на подготовленном ПК:
+Артефакт `Restoration-apk` хранится в Actions 30 дней. Для принятой версии сохраните подписанный APK отдельно, вместе с номером выпуска, SHA-256 файла и исходным коммитом. Установка поверх прежней версии требует совместимого сертификата и кода версии. На этом ноутбуке контрольный выпуск расположен в `artifacts/release-v72/Restoration.apk`. Проверка его файла и метаданных на подготовленном ПК:
 
 ```powershell
-$apk = 'artifacts/release-v62/Restoration.apk'
+$apk = 'artifacts/release-v72/Restoration.apk'
 Get-FileHash -Algorithm SHA256 $apk
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 & "$sdk\build-tools\35.0.0\aapt.exe" dump badging $apk | Select-String '^package:'
@@ -79,8 +79,8 @@ Playwright уже входит в lock-файл и подходит для до�
 Команды рассчитаны на свободный каталог. Сверьте рабочую ветку с [состоянием проекта](../PROJECT_STATUS.md). Для проверки точного состояния выпущенной версии используйте её коммит из этого документа.
 
 ```powershell
-git clone --branch work/material-mixing https://github.com/dmilor1996/restoration-calc.git C:\Projects\restoration-calc
-cd C:\Projects\restoration-calc
+git clone --branch work/workshop-ui https://github.com/dmilor1996/restoration-calc.git C:\Projects\workshop-ui
+cd C:\Projects\workshop-ui
 git status --short --branch
 git log -1 --oneline --decorate
 git switch -c work/my-task
@@ -88,6 +88,6 @@ git switch -c work/my-task
 .\dev.ps1 verify
 ```
 
-При наличии готовой копии выполните `git fetch origin`, посмотрите `git status --short --branch`, `git worktree list` и `git log --oneline --left-right HEAD...origin/work/material-mixing`. Для чистой локальной ветки, отслеживающей эту же Android-линию, используйте `git merge --ff-only origin/work/material-mixing`. Если истории разошлись или есть локальные изменения, сохраните их в исходной копии и откройте для задачи отдельный worktree.
+При наличии готовой копии выполните `git fetch origin`, посмотрите `git status --short --branch`, `git worktree list` и `git log --oneline --left-right HEAD...origin/work/workshop-ui`. Для чистой локальной ветки, отслеживающей эту же Android-линию, используйте `git merge --ff-only origin/work/workshop-ui`. Если истории разошлись или есть локальные изменения, сохраните их в исходной копии и откройте для задачи отдельный worktree.
 
 Для публикации из PowerShell используйте авторизованный Git Credential Manager и обычный push новой ветки. Если GitHub отклоняет локальную учётную запись, доступ на чтение, локальные коммиты, сборка и проверка по-прежнему работают. Для публикации можно использовать уже авторизованную интеграцию GitHub. После такой публикации сверяйте дерево коммита, выполняйте git fetch и принимайте только fast-forward. Токены не передавайте в командной строке и не записывайте в репозиторий.
