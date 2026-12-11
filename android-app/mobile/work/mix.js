@@ -1,6 +1,6 @@
 import { itemGeometry } from '../js/calc.js';
-export const number = v => Number(String(v ?? '').trim().replace(',','.'));
-const positive = v => Number.isFinite(number(v)) && number(v)>0;
+import {number,positive,validateRecipe} from './recipe.js';
+export {number,validateRecipe};
 export function geometryRows(draft) {
   const mode=draft?.mode==='stairs'?'stairs':'surfaces';
   return (draft?.[mode]||[]).map((item,i)=>({name:item.name || (mode==='stairs'?'Ступень ':'Изделие ')+(i+1), item:{...item}})).filter(r=>itemGeometry(r.item).total>0);
@@ -10,12 +10,6 @@ export function rowArea(row) {
   const q=number(row.qty), l=number(row.length), w=number(row.width), t=number(row.thickness);
   if(!Number.isInteger(q)||q<=0||!positive(l)||!positive(w)||!Number.isFinite(t)||t<0) return 0;
   return q*(l*w*(row.bottom?2:1)+(row.edges?2*(l+w)*t:0))/1e6;
-}
-export function validateRecipe(r) {
-  return !!(r.name?.trim() && ['g','ml'].includes(r.basis) && ['g','ml'].includes(r.rateUnit) &&
-    ['area','manual'].includes(r.mode) && (r.mode==='manual'||positive(r.rate)) &&
-    Array.isArray(r.parts)&&r.parts.length>=1&&r.parts.length<=3&&r.parts.every(p=>p.name?.trim()&&positive(p.ratio)&&(!String(p.density??'').trim()||positive(p.density))) &&
-    (r.mode==='manual'||r.rateUnit===r.basis||r.parts.every(p=>positive(p.density))));
 }
 // Reduce the decimal ratio to the smallest whole-unit batch (e.g. 1.5:0.5 -> 3:1).
 function wholeBatch(parts) {

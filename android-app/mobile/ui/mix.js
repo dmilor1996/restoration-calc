@@ -1,4 +1,4 @@
-import {html,useState} from '../js/vendor/preact-htm.js';
+import {html,useState,useMemo} from '../js/vendor/preact-htm.js';
 import {loadOrders} from '../js/store.js';
 import {geometryRows,rowArea,mix,validateRecipe,loadRecipes,saveRecipes,number} from '../work/mix.js';
 import {uuid} from '../work/model.js';
@@ -14,7 +14,7 @@ export function RecipeList(){
  const [draft,setDraft]=useState(null),[error,setError]=useState('');
  const patch=(key,value)=>setDraft(d=>({...d,[key]:value}));
  const part=(i,key,value)=>patch('parts',draft.parts.map((p,j)=>i===j?{...p,[key]:value}:p));
- function save(){try{if(!validateRecipe(draft))throw Error('Укажите название, положительные пропорции и расход. Если единицы расхода и пропорций различаются, нужны плотности всех компонентов.');const next=[...recipes.filter(r=>r.id!==draft.id),draft];saveRecipes(next);setRecipes(next);setDraft(null);setError('');}catch(e){setError(e.message);}}
+ function save(){try{if(!validateRecipe(draft))throw Error('Укажите название, положительные пропорции и расход. Если единицы расхода и пропорций различаются, нужны плотности всех компонентов.');const next=[draft,...recipes.filter(r=>r.id!==draft.id)];saveRecipes(next);setRecipes(next);setDraft(null);setError('');}catch(e){setError(e.message);}}
  return html`<a class="back" href="#shop">← Мастерская</a><h1>Материалы для замеса</h1><p class="hint">Рецепты сохраняются на устройстве. Расход задаётся для готовой смеси на один слой. Плотность каждого компонента нужна для перевода граммов в миллилитры и обратно.</p>
  <a class="secondary full" href="#calculator/mix">Калькулятор замеса</a>
  ${!draft?html`<div class="rows">${recipes.map(r=>html`<button class="secondary full" key=${r.id} onClick=${()=>{setDraft(r);setError('');}}>${r.name} · ${r.parts.map(p=>p.ratio).join(':')} · ${r.mode==='area'?r.rate+' '+(r.rateUnit==='g'?'г':'мл')+'/м²':'по количеству'}</button>`)}</div><button class="primary" onClick=${()=>setDraft(blankRecipe())}>Добавить материал</button>`:html`<div class="editor">
@@ -27,20 +27,22 @@ export function RecipeList(){
  ${error&&html`<p role="alert">${error}</p>`}<button class="primary" onClick=${save}>Сохранить материал</button><button class="secondary full" onClick=${()=>{setDraft(null);setError('');}}>Отмена</button>
  ${recipes.some(r=>r.id===draft.id)&&html`<button class="secondary full" onClick=${()=>{if(!confirm('Удалить рецепт?'))return;try{const next=recipes.filter(r=>r.id!==draft.id);saveRecipes(next);setRecipes(next);setDraft(null);}catch(e){setError(e.message);}}}>Удалить рецепт</button>`}</div>`}`;
 }
-export function MixCalc({projects=[],projectId}){
+export function MixCalc({projects=[],projectId,initialArea}){
  const [recipes]=useState(loadRecipes),[recipeId,setRecipeId]=useState(recipes[0]?.id||'');
- const [rows,setRows]=useState([blankRow()]),[source,setSource]=useState(projectId && projects.some(p=>p.id===projectId && (p.legacy?.area>0||p.legacy?.geometry?.length||p.legacy?.id))?'p:'+projectId:'manual'),[excluded,setExcluded]=useState([]);
- const [area,setArea]=useState(''),[layers,setLayers]=useState('1'),[reserve,setReserve]=useState('0');
+ const [rows,setRows]=useState([blankRow()]),[source,setSource]=useState(projectId && projects.some(p=>p.id===projectId && (p.legacy?.area>0||p.legacy?.geometry?.length||p.legacy?.id))?'p:'+projectId:initialArea>0?'area':'manual'),[excluded,setExcluded]=useState([]);
+ const [area,setArea]=useState(initialArea>0?String(initialArea):''),[layers,setLayers]=useState('1'),[reserve,setReserve]=useState('0');
  const [amount,setAmount]=useState(''),[unit,setUnit]=useState(recipes[0]?.basis||'g'),[anchor,setAnchor]=useState('total');
  const [rounding,setRounding]=useState(()=>{try{const saved=localStorage.getItem('workshop.mix.rounding.v1');return ['none','nearest','up'].includes(saved)?saved:'up';}catch{return 'up';}});
  function changeRounding(value){setRounding(value);try{localStorage.setItem('workshop.mix.rounding.v1',value);}catch{}}
  const recipe=recipes.find(r=>r.id===recipeId);
- const orders=loadOrders().filter(o=>o&&!o.deleted&&o.id);
- const sources=[...projects.filter(p=>p.legacy?.area>0||p.legacy?.geometry?.length||orders.some(o=>o.id===p.legacy?.id)).map(p=>({id:'p:'+p.id,name:p.title,rows:p.legacy?.geometry?.length?p.legacy.geometry:geometryRows(orders.find(o=>o.id===p.legacy?.id)?.draft),area:p.legacy?.area})),...orders.map(o=>({id:'o:'+o.id,name:o.draft?.client?.name||o.draft?.client?.address||'Расчёт '+o.id,rows:geometryRows(o.draft)}))];
+ const orders=useMemo(()=>loadOrders().filter(o=>o&&!o.deleted&&o.id),[]);
+ const sources=useMemo(()=>[...projects.filter(p=>p.legacy?.area>0||p.legacy?.geometry?.length||orders.some(o=>o.id===p.legacy?.id)).map(p=>({id:'p:'+p.id,name:p.title,rows:p.legacy?.geometry?.length?p.legacy.geometry:geometryRows(orders.find(o=>o.id===p.legacy?.id)?.draft),area:p.legacy?.area})),...orders.map(o=>({id:'o:'+o.id,name:o.draft?.client?.name||o.draft?.client?.address||'Расчёт '+o.id,rows:geometryRows(o.draft)}))],[projects,orders]);
  const selected=sources.find(s=>s.id===source);
- const totalArea=source==='manual'?rows.reduce((s,r)=>s+rowArea(r),0):source==='area'?number(area):selected?.rows.length?selected.rows.reduce((s,r,i)=>s+(excluded.includes(i)?0:rowArea(r)),0):selected?.area||0;
+ const totalArea=source==='manual'?(rows.every(r=>rowArea(r)>0)?rows.reduce((s,r)=>s+rowArea(r),0):0):source==='area'?number(area):selected?.rows.length?selected.rows.reduce((s,r,i)=>s+(excluded.includes(i)?0:rowArea(r)),0):selected?.area||0;
  const patch=(i,k,v)=>setRows(rs=>rs.map((r,j)=>i===j?{...r,[k]:v}:r));
- let result=null,error='';if(recipe)try{result=mix(recipe,{area:totalArea,layers,reserve,amount,amountUnit:unit,anchor,rounding});}catch(e){error=e.message;}
+ let result=null,error='';if(recipe)try{
+   if(recipe.mode==='area'&&source==='manual'&&rows.length>1&&!totalArea)throw Error('Заполните размеры всех изделий или удалите пустое изделие.');
+   result=mix(recipe,{area:totalArea,layers,reserve,amount,amountUnit:unit,anchor,rounding});}catch(e){error=e.message;}
  return html`<a class="back" href=${projectId?'#projects/'+projectId:'#calculator'}>← Назад</a><h1>Калькулятор замеса</h1><p class="hint">Расчёт не списывает материалы и не изменяет заказ.</p>
  <a class="secondary full" href="#shop/recipes">Справочник материалов</a>
  ${!recipes.length?html`<p>Добавьте первый материал и его рецепт в справочник.</p>`:html`<div class="editor">

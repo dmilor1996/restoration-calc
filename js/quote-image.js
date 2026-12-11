@@ -1,4 +1,4 @@
-import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, quoteTotalRows, shapeOutline, shapeSides } from './calc.js?v=17';
+import { fmtArea, fmtNum, fmtPrice, itemGeometry, num, polyArea, quoteTotalRows, shapeOutline, shapeSides } from './calc.js?v=18';
 
 const WIDTH = 900;
 const MARGIN = 42;

@@ -1,3 +1,5 @@
+import {validateStock} from './stock.js';
+import {validateRecipe} from './recipe.js';
 import { check, openVisit, payments, types, paymentMethods, clientKinds } from './model.js';
 const format = 'restoration.workshop.projects';
 const text = v => typeof v === 'string';
@@ -62,14 +64,21 @@ function validateProject(p) {
   p.visits.forEach(validateVisit);
   requireValid(p.visits.filter(v => v.endedAt === null).length <= 1 && !(p.doneAt !== null && openVisit(p)));
 }
-export function exportText(projects) {
-  return JSON.stringify({format, version:1, exportedAt:new Date().toISOString(), projects}, null, 2);
+export function exportText(projects,recipes=[],stock=[]) {
+  return JSON.stringify({format, version:1, exportedAt:new Date().toISOString(), projects, recipes, stock}, null, 2);
 }
-export function parseBackup(raw) {
+export function readBackup(raw) {
   let data;
   try { data = JSON.parse(raw); } catch { throw Error('Выбранный файл не является копией мастерской.'); }
   check(data?.format === format && data.version === 1 && Array.isArray(data.projects),'Версия или формат резервной копии не поддерживается.');
   for (const p of data.projects) validateProject(p);
   requireValid(unique(data.projects.map(p => p.id)));
-  return data.projects;
+  const {recipes=[],stock=[]}=data;
+  requireValid(Array.isArray(recipes)&&recipes.every(r=>r&&id(r.id)&&text(r.name)&&Array.isArray(r.parts)&&
+    r.parts.every(p=>p&&text(p.name))&&validateRecipe(r))&&unique(recipes.map(r=>r.id)));
+  validateStock(stock);
+  return {projects:data.projects,recipes,stock};
+}
+export function parseBackup(raw) {
+  return readBackup(raw).projects;
 }

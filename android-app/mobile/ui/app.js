@@ -1,8 +1,7 @@
 import { html, render, useEffect, useRef, useState } from '../js/vendor/preact-htm.js';
 import { Dock, ThemePicker, sections } from './components.js';
 import { Icon } from './icons.js';
-import { inventory } from './demo.js';
-import { Workshop, StockItem } from './screens.js';
+import { Workshop } from './screens.js';
 import { Today, Projects, Progress } from './overview.js';
 import { Project } from './visits.js';
 import { Backup, FinanceForm, MaterialsForm, ProjectForm, VisitForm } from './forms.js';
@@ -28,11 +27,9 @@ function screen(hash,props) {
       return [section,p.title,html`<${Project} p=${p} ...${props}/>`];
     }
   }
-  if (section === 'calculator' && id === 'mix') return [section,'Калькулятор замеса',html`<${MixCalc} ...${props}/>`];
+  if (section === 'calculator' && id === 'mix') return [section,'Калькулятор замеса',html`<${MixCalc} ...${props} initialArea=${Number(action)}/>`];
   if (section === 'shop' && id === 'recipes') return [section,'Материалы',html`<${RecipeList}/>`];
   if (section === 'calculator') return ['calculator','Калькулятор',html`<${QuickCalc} ...${props}/>`];
-  const item=section==='shop' && inventory.find(x=>x.id===id);
-  if (item) return [section,item.title,html`<${StockItem} item=${item}/>`];
   const pages={today:Today,projects:Projects,shop:Workshop,progress:Progress};
   const key=Object.hasOwn(pages,section) ? section : 'today';
   return [key,sections.find(s=>s[0]===key)[1],html`<${pages[key]} ...${props}/>`];
@@ -50,7 +47,11 @@ function App() {
   }
   useEffect(()=>{
     const update=()=>{setHash(location.hash);notify('');window.scrollTo(0,0);document.querySelector('.themes').open=false;};
-    const reload=()=>{refresh().catch(reportError);};
+    const reload=()=>{
+      try { const value=localStorage.getItem('workshop.theme.v1')||localStorage.getItem('rc.theme')||'auto';
+        document.documentElement.dataset.theme=value;setTheme(value); } catch {}
+      refresh().catch(reportError);
+    };
     reload(); const unsubscribe=onExternalChange(reload);
     window.addEventListener('pageshow',reload); window.addEventListener('hashchange',update);
     setHash(location.hash);
@@ -70,9 +71,10 @@ function App() {
   const [section,title,view]=projects === null ? ['today','Моя мастерская',html`<p>Открываем мастерскую…</p>`] :
     screen(hash,{projects,run,restore,notify,reportError});
   useEffect(()=>{document.title=title+' · Моя мастерская';},[title]);
-  const setAppearance=value=>{document.documentElement.dataset.theme=value;try {localStorage.setItem('workshop.theme.v1',value);} catch {}setTheme(value);};
+  useEffect(()=>{try {sessionStorage.setItem('workshop.return',hash||'#today');} catch {}},[hash]);
+  const setAppearance=value=>{document.documentElement.dataset.theme=value;try {localStorage.setItem('workshop.theme.v1',value);localStorage.setItem('rc.theme',value);} catch {}setTheme(value);};
   return html`<div class="shell"><header class="mast"><a class="wordmark" href="#today"><span><${Icon} name="logo" size=${23}/></span>Моя мастерская</a>
-    <div class="mast-tools">${section==='shop' && html`<span class="demo">Демоданные</span>`}<${ThemePicker} theme=${theme} onChange=${setAppearance}/></div></header>
+    <div class="mast-tools"><${ThemePicker} theme=${theme} onChange=${setAppearance}/></div></header>
     ${message && html`<div class="feedback" role="alert">${message}<button aria-label="Закрыть сообщение" onClick=${()=>notify('')}>×</button></div>`}
     <main key=${hash}>${view}</main><${Dock} active=${section}/></div>`;
 }

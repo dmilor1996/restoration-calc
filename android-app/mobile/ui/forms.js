@@ -2,7 +2,7 @@ import { html, useRef, useState } from '../js/vendor/preact-htm.js';
 import { parseMoney, template, types, uuid, visitStats, duration, materialRows, expenseSummary, projectStats } from '../work/model.js';
 import { availableOrders } from '../work/legacy.js';
 import { exportFile } from '../work/files.js';
-import { parseBackup } from '../work/backup.js';
+import { readBackup } from '../work/backup.js';
 
 export const pathFor = p => '#projects/' + p.id;
 export const dayText = ms => new Date(ms).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
@@ -47,7 +47,7 @@ export function ProjectForm({p,projects,run}) {
         <${Field} label="Расчёт из калькулятора">
           <select value=${orderId} onChange=${e=>setOrderId(e.target.value)}>
             <option value="">Без привязки</option>
-            ${choices.map(o=>html`<option key=${o.id} value=${o.id}>${o.label}${o.area?' · '+o.area+' м²':''}${o.price!==null?' · '+(o.price/100).toLocaleString('ru-RU')+' ₽':''}</option>`)}
+            ${choices.map(o=>html`<option key=${o.id} value=${o.id}>${o.label}${o.area?' · '+o.area+' м²':''}${o.price!==null?' · '+(o.price/100).toLocaleString('ru-RU')+' '+o.currency:''}</option>`)}
           </select><//>
         <a class="secondary full" href="calculator.html#calc">Открыть подробный калькулятор</a>
       </details>
@@ -184,7 +184,7 @@ export function VisitForm({p,v,run,reportError}) {
       run(snapshot,{kind:'manual',date,minutes:mins},back);
     }
   }
-  return html`<${Back} href=${back} label=${p.title}/><h1>${v ? 'Исправить время' : 'Записать выезд'}</h1>
+  return html`<${Back} href=${back} label=${p.title}/><h1>${v ? 'Исправить время' : 'Записать рабочий день'}</h1>
     <p class="hint">${v ? dayText(v.startedAt)+' · '+(v.manual ? 'Ручная запись' : 'По таймеру '+duration(stats.measured,true)) : 'Для работы, которую выполнили без таймера.'}</p>
     <form class="editor" onSubmit=${submit}>
     ${!v && html`<${Field} label="Дата работы"><input required type="date" name="date" max=${localDate()} defaultValue=${localDate()}/><//>`}
@@ -199,18 +199,18 @@ export function Backup({restore,notify,reportError}) {
   async function select(e) {
     const f = e.target.files[0]; e.target.value=''; setFile(null);
     if (!f) return;
-    try { const raw = await f.text(); const records = parseBackup(raw); setFile({raw,count:records.length,name:f.name}); }
+    try { const raw = await f.text(); const records = readBackup(raw); setFile({raw,count:records.projects.length,recipes:records.recipes.length,stock:records.stock.length,name:f.name}); }
     catch(error) { reportError(error); }
   }
   async function perform(fn) {
     setBusy(true); try { await fn(); } catch(error) { reportError(error); } finally { setBusy(false); }
   }
-  return html`<${Back} href="#projects" label="Объекты"/><h1>Резервная копия</h1>
-    <p class="hint">Объекты, выезды и итоги хранятся на телефоне. Сохраните копию перед сменой устройства. У калькулятора отдельный экспорт.</p>
+  return html`<${Back} href="#projects" label="Заказы"/><h1>Резервная копия</h1>
+    <p class="hint">В файл войдут заказы, рабочие дни, расходы, рецепты и склад. Расчёты и тарифы сохраняются отдельно в настройках калькулятора.</p>
     <button class="primary" disabled=${busy} onClick=${()=>perform(async()=>{await exportFile();notify('Копия подготовлена');})}>Сохранить в файл</button>
-    <div class="panel spaced"><h2>Восстановление</h2><p>Добавятся отсутствующие объекты. Уже имеющиеся записи сохранятся в текущей версии.</p>
+    <div class="panel spaced"><h2>Восстановление</h2><p>Добавятся только отсутствующие записи. Текущие данные останутся без изменений.</p>
     <label class="secondary file-button">Выбрать файл<input type="file" accept=".json,application/json" disabled=${busy} onChange=${select}/></label>
-    ${file && html`<p>${file.name} · Объектов в копии: ${file.count}</p><button class="primary" disabled=${busy} onClick=${()=>perform(async()=>{
+    ${file && html`<p>${file.name} · Заказов ${file.count} · рецептов ${file.recipes} · позиций ${file.stock}</p><button class="primary" disabled=${busy} onClick=${()=>perform(async()=>{
       const result=await restore(file.raw);setFile(null);notify('Добавлено: '+result.added+' · Пропущено: '+result.skipped);
-    })}>Восстановить объекты</button>`}</div>`;
+    })}>Восстановить записи</button>`}</div>`;
 }

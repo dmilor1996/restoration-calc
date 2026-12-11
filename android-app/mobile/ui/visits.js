@@ -33,7 +33,7 @@ function ActiveVisit({p,v,run}) {
     <div class="live-top"><span class="live-dot"></span>Рабочий день ${p.visits.filter(visit=>visit.startedAt <= v.startedAt).length}<small>${dayText(v.startedAt)}</small></div>
     <h2>${stats.running === 'Общая работа' ? 'Работа началась' : stats.running || (stats.paused ? 'Пауза' : 'Выберите этап')}</h2>
     ${stats.running ? html`<div class="digits">${clock(stats.since)}</div>` : html`<p>${stats.paused || 'Таймер работы остановлен'}</p>`}
-    <p class="live-total">Активная работа за выезд <b>${duration(stats.active,true)}</b></p>
+    <p class="live-total">Активная работа за день <b>${duration(stats.active,true)}</b></p>
     ${stats.running ? html`${stats.running !== 'Общая работа' && html`<button class="bright" onClick=${()=>command('ready')}>${doneLabels[stats.running] || 'Завершить этап'}</button>`}
       <button class="live-link" onClick=${()=>command('pause')}>Пауза</button>`
       : stats.paused && html`<button class="bright" onClick=${()=>command('resume')}>Продолжить этап</button>`}
@@ -67,10 +67,10 @@ function VisitHistory({p}) {
       <${Facts} rows=${[...Array.from(stats.byStage,([stage,ms])=>[stage,duration(ms,true)]),
         ...(stats.dry ? [['Сушка параллельно',duration(stats.dry,true)]] : []),
         ...(stats.corrected !== null ? [['Введено вручную',duration(stats.active,true)]] : [])]}/>
-      ${!v.manual && html`<details class="timeline"><summary>Хронология выезда</summary><ol>${v.events.map(e=>html`
+      ${!v.manual && html`<details class="timeline"><summary>Хронология дня</summary><ol>${v.events.map(e=>html`
         <li key=${e.id}><time>${new Date(e.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
         <span>${e.kind === 'correct' ? (e.minutes === null ? 'Возвращено время таймера' : 'Поправка · '+e.minutes+' мин') :
-          e.stage || ({pause:'Пауза',ready:'Этап завершён',end:'Выезд завершён','dry-start':'Начало сушки','dry-stop':'Окончание сушки'})[e.kind]}</span></li>`)}</ol></details>`}
+          e.stage || ({pause:'Пауза',ready:'Этап завершён',end:'День завершён','dry-start':'Начало сушки','dry-stop':'Окончание сушки'})[e.kind]}</span></li>`)}</ol></details>`}
       ${v.endedAt !== null && html`<a class="secondary" href=${pathFor(p)+'/time/'+v.id}>Исправить время</a>`}</details>`;
     })}</div>`;
 }
@@ -88,11 +88,11 @@ export function Project({p,projects,run}) {
   return html`<${Back} href="#projects" label="Заказы"/><div class="project-heading"><span class="dateline">${projectStatus(p)} · ${place}</span><a href=${path+'/edit'}>Изменить</a></div>
     <h1>${p.title}</h1>
     ${v ? html`<${ActiveVisit} p=${p} v=${v} run=${run}/>` : html`
-    ${!p.doneAt && (another ? html`<a class="secondary full" href=${pathFor(another)}>Перейти к открытому выезду</a>`
+    ${!p.doneAt && (another ? html`<a class="secondary full" href=${pathFor(another)}>Перейти к активному заказу</a>`
       : html`<button class="primary" onClick=${()=>run(p,{kind:'start'})}>${p.visits.length ? 'Начать следующий рабочий день' : 'Начать работу'}</button>`)}
     ${!p.doneAt && !another && html`<p class="hint">Таймер начнёт считать общую работу сразу. Этап можно выбрать после начала или записать время вручную.</p>`}
     <div class="panel spaced"><div class="dateline">${p.doneAt ? 'Итог заказа' : 'По заказу'}</div>
-    <div class="result-time">${p.visits.length ? duration(totals.active) : 'Нет выездов'}</div>
+    <div class="result-time">${p.visits.length ? duration(totals.active) : 'Нет рабочих дней'}</div>
     <${Facts} rows=${[['Рабочих дней',String(p.visits.length)],...(totals.travel ? [['Дорога',duration(totals.travel)]] : []),
       ...(totals.dry ? [['Сушка',duration(totals.dry)]] : [])]}/></div>`}
     <${VisitHistory} p=${p}/>
@@ -116,7 +116,7 @@ export function Project({p,projects,run}) {
       ['Расчёт',p.legacy?.label],['Плановая цена',plan != null ? (plan/100).toLocaleString('ru-RU')+' '+p.legacy.currency : '']].filter(([,val])=>val)}/>
       ${p.legacy && (knownOrder ? html`<a class="secondary" href=${calcLink}>Открыть связанный расчёт</a>
         ${knownOrder.area>0 && html`<a class="secondary full spaced" href=${calcLink+'/quote'}>Цены и чертежи для клиента</a>`}`
-        : html`<p class="hint">Расчёт отсутствует в локальном списке калькулятора. Сохранена привязка.</p>`)}</div>`}
+        : p.legacy.source==='quick' ? html`<p class="hint">Быстрый расчёт · ${p.legacy.area} м²</p>` : html`<p class="hint">Расчёт отсутствует в локальном списке калькулятора. Сохранена привязка.</p>`)}</div>`}
     ${!v && (p.doneAt ? html`<button class="secondary full spaced" onClick=${()=>run(p,{kind:'reopen'})}>Возобновить заказ</button>`
       : html`<a class="secondary full spaced" href=${path+'/finish'}>Завершить заказ</a>`)}`;
 }

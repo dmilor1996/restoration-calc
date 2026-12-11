@@ -119,3 +119,20 @@ test('НПД зависит от типа клиента, а не от спос�
   assert.equal(stats.tax,12000);
   assert.equal(stats.hourly,4740000);
 });
+
+test('Склад учитывает дробные количества, списания и минимум. Копия совместима с прежними заказами', async()=>{
+  const {adjust}=await import('../mobile/work/stock.js');
+  const {readBackup}=await import('../mobile/work/backup.js');
+  const initial={id:crypto.randomUUID(),group:'Расходники',title:'Масло',unit:'л',amount:1,minimum:0.1,log:[],place:''};
+  const item=adjust(adjust(initial,-0.9),0.2);
+  assert.equal(item.amount,0.3);
+  assert.throws(()=>adjust(item,-0.4));
+  assert.throws(()=>adjust({...initial,unit:'шт'},0.5));
+  const recipe={id:crypto.randomUUID(),name:'Лак',mode:'area',basis:'ml',rateUnit:'ml',rate:'50',parts:[{name:'А',ratio:'1'}]};
+  const raw=exportText([],[recipe],[item]);
+  assert.deepEqual(readBackup(raw),{projects:[],recipes:[recipe],stock:[item]});
+  assert.throws(()=>readBackup(exportText([],[recipe,recipe])));
+  assert.throws(()=>readBackup(exportText([],[],[{...item,amount:-1}])));
+  const old=JSON.parse(raw);delete old.recipes;delete old.stock;
+  assert.deepEqual(readBackup(JSON.stringify(old)),{projects:[],recipes:[],stock:[]});
+});

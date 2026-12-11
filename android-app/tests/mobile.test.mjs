@@ -129,9 +129,11 @@ test('Рабочий маршрут, отмена ошибки, два дня, �
   await page.waitForURL('**/calculator.html#order/legacy-7');
   await page.getByRole('link',{name:'Моя мастерская'}).click();
   await nav.getByText('Мастерская').click();
-  await page.getByText('Демоданные',{exact:true}).waitFor();
+  await page.getByText('Склад',{exact:true}).waitFor();
   await nav.getByText('Прогресс').click();
   await page.getByText('Кухня',{exact:true}).waitFor();
+  await page.getByText(/23\s*720 ₽/).waitFor();
+  await page.getByText(/22\s*220 ₽/).waitFor();
   await page.getByLabel('Выбрать тему').click();
   await page.getByLabel('Тёмная',{exact:true}).check();
   await page.reload();
@@ -139,6 +141,10 @@ test('Рабочий маршрут, отмена ошибки, два дня, �
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('rc.orders.v1'))),[saved]);
   await nav.getByText('Заказы').click();
+  await page.getByLabel('Поиск заказов').fill('не найдено');
+  await page.getByText('По запросу ничего не найдено.').waitFor();
+  await page.getByLabel('Поиск заказов').fill('кух');
+  await page.getByText('Кухня',{exact:true}).waitFor();
   await page.getByRole('link',{name:'Резервная копия'}).click();
   await page.getByText('Сохранить в файл').waitFor();
   const preserved=await page.evaluate(async()=>{
@@ -412,4 +418,60 @@ test('Авторство остаётся по краям длинного ко�
     });
   });
   assert.ok(changes.every((count) => count > 100), `Изменённые пиксели подписи: ${changes}`);
+});
+
+test('Склад, контроль остатка и повторное восстановление рецептов и склада',async t=>{
+  const {page,origin,errors}=await openWorkshop(t);
+  await page.goto(origin+'/#shop');
+  await page.getByText('Добавить позицию',{exact:false}).click();
+  await page.getByLabel('Название',{exact:true}).fill('Масло');
+  await page.getByLabel('Остаток',{exact:true}).fill('0,75');
+  await page.getByLabel('Единица').selectOption({label:'л'});
+  await page.getByLabel(/Купить при/).fill('0,2');
+  await page.getByText('Сохранить позицию').click();
+  await page.getByLabel(/Количество/).fill('0,6');
+  await page.getByRole('button',{name:'Списать'}).click();
+  await page.getByText('0,15 л',{exact:true}).waitFor();
+  await page.getByLabel(/Количество/).fill('1');
+  await page.getByRole('button',{name:'Списать'}).click();
+  await page.getByText(/Недостаточно остатка/).waitFor();
+  await page.reload();
+  await page.getByText('0,15 л',{exact:false}).waitFor();
+  const result=await page.evaluate(async()=>{
+    const {exportText}=await import('/work/backup.js');
+    const {loadStock,saveStock}=await import('/work/stock.js');
+    const {loadRecipes}=await import('/work/mix.js');
+    const {importMissing}=await import('/work/store.js');
+    const recipe={id:crypto.randomUUID(),name:'Лак',mode:'area',basis:'ml',rateUnit:'ml',rate:'50',parts:[{name:'А',ratio:'1'}]};
+    const raw=exportText([],[recipe],loadStock());
+    saveStock([]);
+    const a=await importMissing(raw),b=await importMissing(raw);
+    return [a.added,b.skipped,loadStock()[0].amount,loadRecipes()[0].name];
+  });
+  assert.deepEqual(result,[2,2,0.15,'Лак']);
+  assert.deepEqual(errors,[]);
+});
+
+test('Две стороны, целое количество, перенос в замес и в подробный расчёт',async t=>{
+  const {page,origin,errors}=await openWorkshop(t);
+  await page.evaluate(()=>{
+    localStorage.setItem('workshop.recipes.v1',JSON.stringify([{id:crypto.randomUUID(),name:'Лак',mode:'area',basis:'ml',rateUnit:'ml',rate:'50',parts:[{name:'А',ratio:'1'}]}]));
+    localStorage.setItem('workshop.theme.v1','dark');
+  });
+  await page.goto(origin+'/#calculator');
+  await page.getByLabel('Длина, мм').fill('1800');
+  await page.getByLabel('Ширина, мм').fill('900');
+  await page.getByLabel('Обе стороны').check();
+  await page.getByLabel('Количество, шт.').fill('1.5');
+  assert.ok(await page.getByText('Создать заказ по расчёту').isDisabled());
+  await page.getByLabel('Количество, шт.').fill('2');
+  await page.getByText('Замес по площади').click();
+  await page.getByText('Всего: — г / 324 мл').waitFor();
+  await page.goBack();
+  await page.getByText(/Перенести в подробный/).click();
+  await page.locator('.total__area').filter({hasText:/6,48/}).waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.getByRole('link',{name:'Моя мастерская'}).click();
+  await page.getByText(/6,48 м²/).waitFor();
+  assert.deepEqual(errors,[]);
 });

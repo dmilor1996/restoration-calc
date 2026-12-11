@@ -1,7 +1,9 @@
+import {loadStock} from './stock.js';
+import {loadRecipes} from './mix.js';
 import { listProjects } from './store.js';
 import { exportText } from './backup.js';
 export async function exportFile() {
-  const text = exportText(await listProjects());
+  const text = exportText(await listProjects(),loadRecipes(),loadStock());
   const name = 'Моя-мастерская-' + new Date().toISOString().slice(0,10) + '.json';
   const cap = globalThis.Capacitor;
   if (cap?.isNativePlatform?.()) {

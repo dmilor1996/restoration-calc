@@ -1,5 +1,7 @@
+import {loadStock,saveStock} from './stock.js';
+import {loadRecipes,saveRecipes} from './mix.js';
 import { change, check, newProject, openVisit } from './model.js';
-import { parseBackup } from './backup.js';
+import { readBackup } from './backup.js';
 
 let connection;
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('workshop-projects-v1') : null;
@@ -65,12 +67,26 @@ export function saveCommand(id, expectedRev, command, now = Date.now()) {
     return p;
   });
 }
-export function importMissing(raw) {
-  const projects = parseBackup(raw);
-  return write(store => store.getAll(), (store,existing) => {
+export async function importMissing(raw) {
+  const {projects,recipes,stock} = readBackup(raw);
+  const result=await write(store => store.getAll(), (store,existing) => {
     const ids = new Set(existing.map(p => p.id));
     const missing = projects.filter(p => !ids.has(p.id));
     for (const p of missing) store.add(indexActive(p));
     return {added:missing.length, skipped:projects.length-missing.length};
   });
+  // Existing records always win. Retrying a partial import is safe.
+  for(const [list,load,save] of [[recipes,loadRecipes,saveRecipes],[stock,loadStock,saveStock]]) {
+    if(!list.length)continue;
+    try {
+      const current=load(), ids=new Set(current.map(item=>item.id));
+      const missing=list.filter(item=>!ids.has(item.id));
+      if(missing.length)save([...current,...missing]);
+      result.added+=missing.length;
+      result.skipped+=list.length-missing.length;
+    } catch {
+      throw Error('Заказы восстановлены, часть справочников не записана. Проверьте свободное место и повторите импорт.');
+    }
+  }
+  return result;
 }
