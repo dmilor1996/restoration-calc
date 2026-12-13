@@ -13,3 +13,19 @@ test('round both components up without changing 3:1 ratio',()=>{const r=mix(reci
 test('nearest can round down and exact multiples do not overshoot',()=>{assert.equal(mix(recipe,{area:0.49,rounding:'nearest'}).ml,48);assert.equal(mix(recipe,{area:0.48,rounding:'up'}).ml,48);assert.equal(mix(recipe,{area:0.001,rounding:'nearest'}).ml,4);});
 test('decimal ratio, three components by mass',()=>{const r=mix({...recipe,mode:'manual',basis:'g',parts:[{name:'A',ratio:'1,5'},{name:'B',ratio:0.5},{name:'C',ratio:0.25}]},{amount:20,amountUnit:'g',rounding:'up'});assert.deepEqual(r.rows.map(p=>p.g),[18,6,3]);assert.equal(r.g,27);});
 test('no rounding retains fractional quantities',()=>{assert.deepEqual(mix(recipe,{area:0.5,rounding:'none'}).rows.map(p=>p.ml),[37.5,12.5]);});
+
+test('kit cost uses rounded mixture, including layers and reserve',()=>{
+  const priced={...recipe,packPrice:'5000',packSize:'0,5',packUnit:'l'};
+  assert.equal(mix(priced,{area:0.5,rounding:'up'}).cost,520);
+  assert.ok(Math.abs(mix(priced,{area:1,layers:2,reserve:10}).cost-2200)<1e-8);
+  assert.equal(mix(recipe,{area:1}).cost,null);
+  assert.throws(()=>mix({...priced,packSize:0},{area:1}));
+  assert.throws(()=>mix({...priced,packPrice:''},{area:1}));
+});
+test('manual mixture priced by volume or weight with optional density',()=>{
+  const r={...recipe,mode:'manual',packPrice:1000,packSize:1,packUnit:'kg'};
+  assert.equal(mix(r,{amount:100}).cost,110);
+  const bare={...r,parts:[{name:'A',ratio:1}]};
+  assert.equal(mix(bare,{amount:100}).cost,null);
+  assert.equal(mix({...bare,packUnit:'ml',packSize:500},{amount:100}).cost,200);
+});

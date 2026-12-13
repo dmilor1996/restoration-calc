@@ -188,6 +188,9 @@ test('Material recipes, area from order, manual mix and persistence',async t=>{
   await page.getByRole('button',{name:'Добавить материал'}).click();
   await page.getByLabel('Название материала').fill('Лак тестовый');
   await page.getByLabel('Расход на м², один слой').fill('100');
+  await page.getByLabel('Цена упаковки, ₽').fill('5000');
+  await page.getByLabel('Фасовка',{exact:true}).fill('0,5');
+  await page.getByLabel('Единица фасовки').selectOption('l');
   await page.getByLabel('Частей 1').fill('3');
   await page.getByLabel('Плотность 1, г/мл (необязательно)').fill('1,2');
   await page.getByLabel('Плотность 2, г/мл (необязательно)').fill('0,8');
@@ -195,6 +198,10 @@ test('Material recipes, area from order, manual mix and persistence',async t=>{
   await page.reload();
   await page.getByRole('button',{name:/Лак тестовый/}).waitFor();
   await page.getByRole('link',{name:'Калькулятор замеса'}).click();
+  assert.equal(await page.getByLabel('Источник площади').inputValue(),'area');
+  await page.getByLabel('Площадь, м²').fill('0,5');
+  await page.getByText('Стоимость замеса: 520 ₽').waitFor();
+  await page.getByLabel('Источник площади').selectOption('manual');
   await page.getByLabel('Длина, мм').fill('2000');
   await page.getByLabel('Ширина, мм').fill('1000');
   await page.getByText('Всего: 220 г / 200 мл').waitFor();

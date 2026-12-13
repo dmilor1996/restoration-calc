@@ -65,7 +65,13 @@ export function mix(r,{area=0,layers=1,reserve=0,amount=0,amountUnit=r.basis,anc
     if(!quantities.every(Number.isSafeInteger)||!Number.isSafeInteger(total)) throw Error('Слишком большой замес для округления.');
   }
   const rows=parts.map((p,i)=>({name:p.name,g:convert(quantities[i],r.basis,'g',p),ml:convert(quantities[i],r.basis,'ml',p)}));
-  return {rows,g:rows.every(p=>p.g!==null)?rows.reduce((s,p)=>s+p.g,0):null,ml:rows.every(p=>p.ml!==null)?rows.reduce((s,p)=>s+p.ml,0):null,exactTotal,roundedTotal:total};
+  const g=rows.every(p=>p.g!==null)?rows.reduce((s,p)=>s+p.g,0):null;
+  const ml=rows.every(p=>p.ml!==null)?rows.reduce((s,p)=>s+p.ml,0):null;
+  const quantity=['g','kg'].includes(r.packUnit)?g:ml;
+  const scale=['l','kg'].includes(r.packUnit)?1000:1;
+  const cost=positive(r.packPrice)&&quantity!==null
+    ? quantity/(number(r.packSize)*scale)*number(r.packPrice) : null;
+  return {rows,g,ml,cost,exactTotal,roundedTotal:total};
 }
 const KEY='workshop.recipes.v1';
 export function loadRecipes(){try {const list=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(list)?list.filter(validateRecipe):[];}catch{return [];}}

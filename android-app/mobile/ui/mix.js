@@ -1,6 +1,7 @@
 import {html,useState,useMemo} from '../js/vendor/preact-htm.js';
 import {loadOrders} from '../js/store.js';
 import {geometryRows,rowArea,mix,validateRecipe,loadRecipes,saveRecipes,number} from '../work/mix.js';
+import {packageError} from '../work/recipe.js';
 import {uuid} from '../work/model.js';
 const units=[['g','г'],['ml','мл']];
 const fmt=n=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:2});
@@ -14,14 +15,20 @@ export function RecipeList(){
  const [draft,setDraft]=useState(null),[error,setError]=useState('');
  const patch=(key,value)=>setDraft(d=>({...d,[key]:value}));
  const part=(i,key,value)=>patch('parts',draft.parts.map((p,j)=>i===j?{...p,[key]:value}:p));
- function save(){try{if(!validateRecipe(draft))throw Error('Укажите название, положительные пропорции и расход. Если единицы расхода и пропорций различаются, нужны плотности всех компонентов.');const next=[draft,...recipes.filter(r=>r.id!==draft.id)];saveRecipes(next);setRecipes(next);setDraft(null);setError('');}catch(e){setError(e.message);}}
+ function save(){try{const issue=packageError(draft);if(issue)throw Error(issue);if(!validateRecipe(draft))throw Error('Укажите название, положительные пропорции и расход. Если единицы расхода и пропорций различаются, нужны плотности всех компонентов.');const next=[draft,...recipes.filter(r=>r.id!==draft.id)];saveRecipes(next);setRecipes(next);setDraft(null);setError('');}catch(e){setError(e.message);}}
  return html`<a class="back" href="#shop">← Мастерская</a><h1>Материалы для замеса</h1><p class="hint">Рецепты сохраняются на устройстве. Расход задаётся для готовой смеси на один слой. Плотность каждого компонента нужна для перевода граммов в миллилитры и обратно.</p>
  <a class="secondary full" href="#calculator/mix">Калькулятор замеса</a>
- ${!draft?html`<div class="rows">${recipes.map(r=>html`<button class="secondary full" key=${r.id} onClick=${()=>{setDraft(r);setError('');}}>${r.name} · ${r.parts.map(p=>p.ratio).join(':')} · ${r.mode==='area'?r.rate+' '+(r.rateUnit==='g'?'г':'мл')+'/м²':'по количеству'}</button>`)}</div><button class="primary" onClick=${()=>setDraft(blankRecipe())}>Добавить материал</button>`:html`<div class="editor">
+ ${!draft?html`<div class="rows">${recipes.map(r=>html`<button class="secondary full" key=${r.id} onClick=${()=>{setDraft({packUnit:r.basis,...r});setError('');}}>${r.name} · ${r.parts.map(p=>p.ratio).join(':')} · ${r.mode==='area'?r.rate+' '+(r.rateUnit==='g'?'г':'мл')+'/м²':'по количеству'}</button>`)}</div><button class="primary" onClick=${()=>setDraft({...blankRecipe(),packUnit:'ml'})}>Добавить материал</button>`:html`<div class="editor">
  ${field('Название материала',draft.name,v=>patch('name',v))}
  ${select('Способ расчёта',draft.mode,v=>patch('mode',v),[['area','По площади'],['manual','По количеству смеси или компонента']])}
  ${select('Пропорции по',draft.basis,v=>patch('basis',v),[['g','Массе (г)'],['ml','Объёму (мл)']])}
  ${draft.mode==='area'&&html`<div class="pair">${field('Расход на м², один слой',draft.rate,v=>patch('rate',v),true)}${select('Единица расхода',draft.rateUnit,v=>patch('rateUnit',v),units)}</div>`}
+ <div class="panel">
+ <strong>Стоимость материала</strong>
+ <p class="hint">Необязательно. Для комплекта укажите общую цену и суммарный объём или массу всех компонентов.</p>
+ ${field('Цена упаковки, ₽',draft.packPrice??'',v=>patch('packPrice',v),true)}
+ <div class="pair">${field('Фасовка',draft.packSize??'',v=>patch('packSize',v),true)}${select('Единица фасовки',draft.packUnit,v=>patch('packUnit',v),[...units,['l','л'],['kg','кг']])}</div>
+ </div>
  ${select('Число компонентов',String(draft.parts.length),v=>patch('parts',Array.from({length:Number(v)},(_,i)=>draft.parts[i]||blankPart(i))),[['1','1'],['2','2'],['3','3']])}
  ${draft.parts.map((p,i)=>html`<div class="panel" key=${i}><strong>Компонент ${i+1}</strong>${field('Название компонента '+(i+1),p.name,v=>part(i,'name',v))}<div class="pair">${field('Частей '+(i+1),p.ratio,v=>part(i,'ratio',v),true)}${field('Плотность '+(i+1)+', г/мл (необязательно)',p.density,v=>part(i,'density',v),true)}</div></div>`)}
  ${error&&html`<p role="alert">${error}</p>`}<button class="primary" onClick=${save}>Сохранить материал</button><button class="secondary full" onClick=${()=>{setDraft(null);setError('');}}>Отмена</button>
@@ -29,7 +36,7 @@ export function RecipeList(){
 }
 export function MixCalc({projects=[],projectId,initialArea}){
  const [recipes]=useState(loadRecipes),[recipeId,setRecipeId]=useState(recipes[0]?.id||'');
- const [rows,setRows]=useState([blankRow()]),[source,setSource]=useState(projectId && projects.some(p=>p.id===projectId && (p.legacy?.area>0||p.legacy?.geometry?.length||p.legacy?.id))?'p:'+projectId:initialArea>0?'area':'manual'),[excluded,setExcluded]=useState([]);
+ const [rows,setRows]=useState([blankRow()]),[source,setSource]=useState(projectId && projects.some(p=>p.id===projectId && (p.legacy?.area>0||p.legacy?.geometry?.length||p.legacy?.id))?'p:'+projectId:'area'),[excluded,setExcluded]=useState([]);
  const [area,setArea]=useState(initialArea>0?String(initialArea):''),[layers,setLayers]=useState('1'),[reserve,setReserve]=useState('0');
  const [amount,setAmount]=useState(''),[unit,setUnit]=useState(recipes[0]?.basis||'g'),[anchor,setAnchor]=useState('total');
  const [rounding,setRounding]=useState(()=>{try{const saved=localStorage.getItem('workshop.mix.rounding.v1');return ['none','nearest','up'].includes(saved)?saved:'up';}catch{return 'up';}});
@@ -49,7 +56,7 @@ export function MixCalc({projects=[],projectId,initialArea}){
  ${select('Материал',recipeId,v=>{setRecipeId(v);setAnchor('total');setUnit(recipes.find(r=>r.id===v).basis);},recipes.map(r=>[r.id,r.name]))}
  ${recipe&&html`<p class="hint">Пропорции ${recipe.parts.map(p=>p.ratio).join(':')} по ${recipe.basis==='g'?'массе':'объёму'}</p>`}
  ${recipe?.mode==='area'?html`
- ${select('Источник площади',source,v=>{setSource(v);setExcluded([]);},[['manual','Ввести размеры'],['area','Известная площадь'],...sources.map(s=>[s.id,(s.id.startsWith('p:')?'Заказ: ':'Расчёт: ')+s.name])])}
+ ${select('Источник площади',source,v=>{setSource(v);setExcluded([]);},[['area','Известная площадь'],['manual','Ввести размеры'],...sources.map(s=>[s.id,(s.id.startsWith('p:')?'Заказ: ':'Расчёт: ')+s.name])])}
  ${source==='manual'&&html`<div>${rows.map((r,i)=>html`<div class="panel" key=${r.id}><strong>Изделие ${i+1}</strong>${field('Название изделия '+(i+1),r.name,v=>patch(i,'name',v))}<div class="pair">${field('Длина, мм',r.length,v=>patch(i,'length',v),true)}${field('Ширина, мм',r.width,v=>patch(i,'width',v),true)}</div><div class="pair">${field('Количество',r.qty,v=>patch(i,'qty',v),true)}${field('Толщина, мм',r.thickness,v=>patch(i,'thickness',v),true)}</div><label><input type="checkbox" checked=${r.bottom} onChange=${e=>patch(i,'bottom',e.target.checked)}/> Обе стороны</label> <label><input type="checkbox" checked=${r.edges} onChange=${e=>patch(i,'edges',e.target.checked)}/> Все торцы</label><p>${fmt(rowArea(r))} м²</p>${rows.length>1&&html`<button class="secondary" onClick=${()=>setRows(rs=>rs.filter((_,j)=>j!==i))}>Удалить изделие</button>`}</div>`)}<button class="secondary full" onClick=${()=>setRows(rs=>[...rs,blankRow()])}>Добавить изделие</button></div>`}
  ${source==='area'&&field('Площадь, м²',area,setArea,true)}
  ${selected?.rows.length?html`<div class="panel">${selected.rows.map((r,i)=>html`<p key=${i}><label><input type="checkbox" checked=${!excluded.includes(i)} onChange=${e=>setExcluded(xs=>e.target.checked?xs.filter(x=>x!==i):[...xs,i])}/> ${r.name} · ${fmt(rowArea(r))} м²</label></p>`)}</div>`:selected&&html`<p class="hint">Доступна только сохранённая суммарная площадь.</p>`}
@@ -59,5 +66,6 @@ export function MixCalc({projects=[],projectId,initialArea}){
  ${select('Округление компонентов',rounding,changeRounding,[['none','Без округления'],['nearest','До ближайших целых'],['up','До целых вверх']])}
  <p class="hint">Округление до целых ${recipe?.basis==='g'?'граммов':'миллилитров'} сохраняет пропорции компонентов. При пересчёте в другую единицу могут остаться дроби.</p>
  ${result?html`<div class="panel" aria-live="polite"><h2>Готовый замес</h2>
+ ${result.cost!==null?html`<p><strong>Стоимость замеса: ${fmt(result.cost)} ₽</strong></p>`:number(recipe.packPrice)>0&&html`<p class="hint">Для расчёта стоимости укажите плотности компонентов или задайте фасовку в ${recipe.basis==='g'?'граммах':'миллилитрах'}.</p>`}
  ${rounding!=='none'&&Math.abs(result.roundedTotal-result.exactTotal)>1e-8&&html`<p class="hint">До округления: ${fmt(result.exactTotal)} ${recipe.basis==='g'?'г':'мл'} · ${result.roundedTotal>=result.exactTotal?'+':'−'}${fmt(Math.abs(result.roundedTotal-result.exactTotal))} ${recipe.basis==='g'?'г':'мл'}. ${result.roundedTotal<result.exactTotal?'Меньше расчётного количества.':result.roundedTotal>result.exactTotal*1.2?'Значительный запас из-за пропорций.':''} ${recipe.mode==='manual'&&anchor!=='total'?'Введённое количество компонента также изменено.':''}</p>`}<p><strong>Всего: ${fmt(result.g)} г / ${fmt(result.ml)} мл</strong></p>${result.rows.map((r,i)=>html`<p key=${i}>${r.name}: <strong>${fmt(r.g)} г / ${fmt(r.ml)} мл</strong></p>`)}${(result.g===null||result.ml===null)&&html`<p class="hint">— нет плотности для пересчёта.</p>`}</div>`:html`<p class="hint" aria-live="polite">${error}</p>`}</div>`}`;
 }
