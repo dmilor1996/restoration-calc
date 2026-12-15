@@ -58,6 +58,7 @@ export function defaultSettings() {
     minDiff: 5000,        // лак не дешевле масла на эту сумму (0 — не применять)
     minOrder: 0,          // минимальная стоимость заказа (0 — не применять)
     currency: '₽',
+    quoteAuthor: { name: '', phone: '' },
     nightK: 1.5,
     edgeThickness: 40,
     services: [
@@ -100,6 +101,8 @@ export function defaultDraft(settings) {
     night: { on: false, k: settings?.nightK ?? 1.5 },
     rates: { surfaces: {}, stairs: {} },
     manual: {},
+    discount: { unit: 'percent', value: '' },
+    quoteTotals: null,
   };
 }
 
@@ -126,6 +129,10 @@ export function normalizeSettings(raw) {
   const d = defaultSettings();
   if (!raw || typeof raw !== 'object') return d;
   const s = { ...d, ...raw };
+  s.quoteAuthor = {
+    name: String(raw.quoteAuthor?.name ?? ''),
+    phone: String(raw.quoteAuthor?.phone ?? ''),
+  };
   s.prices = { ...d.prices, ...(raw.prices || {}) };
   for (const k of ['surfaces', 'stairs']) {
     if (!Array.isArray(s.prices[k]) || !s.prices[k].length) s.prices[k] = d.prices[k];
@@ -178,5 +185,7 @@ export function normalizeDraft(raw, settings) {
     night: { ...d.night, ...(raw.night || {}) },
     rates: { surfaces: { ...(raw.rates?.surfaces || {}) }, stairs: { ...(raw.rates?.stairs || {}) } },
     manual: { ...(raw.manual || {}) },
+    quoteTotals: Array.isArray(raw.quoteTotals) ? raw.quoteTotals.filter((id) => typeof id === 'string') : null,
+    discount: { unit: raw.discount?.unit === 'rub' ? 'rub' : 'percent', value: raw.discount?.value ?? '' },
   };
 }

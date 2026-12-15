@@ -364,6 +364,7 @@ export function calcTotals(draft, settings) {
     ? (isSet(draft.travel.amount) ? num(draft.travel.amount) : tp.tariff) : 0;
   // Покраска морилкой: цена за м² прибавляется к обоим покрытиям.
   const stain = has && draft.stain?.on ? area.total * num(settings.cost?.stainPrice) : 0;
+  const discountValue = has ? Math.max(0, num(draft.discount?.value)) : 0;
   const rnd = roundingOf(draft, settings);
   const price = {};
   // Масло считается первым: цена лака зависит от него (минимальная разница).
@@ -373,13 +374,96 @@ export function calcTotals(draft, settings) {
     if (work < minOrder) { work = minOrder; note = 'min'; }
     let exact = work + travel + stain;                 // цена без округления
     let auto = roundDir(exact, rnd.step, rnd.dir);
-    if (c === 'lacquer' && minDiff > 0 && auto < price.oil.final + minDiff) {
-      auto = roundDir(price.oil.final + minDiff, rnd.step, 'up'); exact = auto; note = 'diff';
+    if (c === 'lacquer' && minDiff > 0 && auto < price.oil.gross + minDiff) {
+      auto = roundDir(price.oil.gross + minDiff, rnd.step, 'up'); exact = auto; note = 'diff';
     }
     const manual = draft.manual?.[c];
-    price[c] = { base, exact, calc: auto, auto, note, manual: isSet(manual), final: isSet(manual) ? num(manual) : auto };
+    const gross = isSet(manual) ? num(manual) : auto;
+    const requested = draft.discount?.unit === 'rub' ? discountValue : gross * Math.min(discountValue, 100) / 100;
+    const discount = Math.max(0, Math.min(gross, requested >= gross ? gross : Math.round(requested)));
+    const final = gross - discount;
+    price[c] = { base, exact, calc: auto, auto, note, manual: isSet(manual), gross, discount, final };
   }
   return { area, sections, k, price, travel, stain, mode, round: rnd };
+}
+
+/** Округляем доли согласованной суммы, распределяя оставшиеся шаги по наибольшим остаткам. */
+function splitQuotePrice(positions, totalArea, gross, orderStep) {
+  const amount = Math.abs(Math.round(gross));
+  const sign = gross < 0 ? -1 : 1;
+  if (positions.length < 2 || !amount) return positions.map(() => sign * amount);
+
+  const shares = positions.map((position) => amount * (position.total / totalArea));
+  const smallest = Math.min(...shares);
+  const step = [1000, 500, 100, 10, 1].find((candidate) => candidate <= Math.min(orderStep, smallest)) || 1;
+  const remainder = amount % step;
+  const largest = shares.indexOf(Math.max(...shares));
+  const quotas = shares.map((share, i) => {
+    const units = (share - (i === largest ? remainder : 0)) / step;
+    const whole = Math.floor(units);
+    return { i, whole, fraction: units - whole };
+  });
+  const left = Math.floor(amount / step) - quotas.reduce((sum, quota) => sum + quota.whole, 0);
+  const prices = quotas.map(({ i, whole }) => whole * step + (i === largest ? remainder : 0));
+  quotas.sort((a, b) => b.fraction - a.fraction || shares[b.i] - shares[a.i]);
+  for (const { i } of quotas.slice(0, left)) prices[i] += step;
+  return prices.map((price) => sign * price);
+}
+
+/** Распределяем общую цену до скидки по площади обработки, включая количество и торцы. */
+export function calcQuote(draft, totals, defaultName) {
+  const items = (draft[totals.mode] || []).map((item) => ({ item, ...itemGeometry(item) }));
+  const positions = items.filter((item) => item.total > 0);
+  const incomplete = positions.length !== items.length;
+  const split = Object.fromEntries(COATS.map((coat) => [
+    coat, splitQuotePrice(positions, totals.area.total, totals.price[coat].gross, totals.round.step),
+  ]));
+  const rows = positions.map(({ item, qty, total }, i) => {
+    const price = { oil: split.oil[i], lacquer: split.lacquer[i] };
+    return { item, qty, area: total, name: String(item.name || '').trim() || defaultName(item), price };
+  });
+  return { rows, incomplete, price: totals.price, selectedTotals: draft.quoteTotals, hasDiscount: COATS.some((coat) => totals.price[coat].discount > 0) };
+}
+
+export function quoteTotalOptions(quote) {
+  const { oil, lacquer } = quote.price;
+  // НПД начисляется с полученной суммы. Округление вверх сохраняет целевой остаток.
+  const covered = (amount, rate) => Math.ceil(Math.max(0, amount) * 100 / (100 - rate));
+  return [
+    { id: 'base', label: quote.hasDiscount ? 'Итого без скидки' : 'Итого',
+      price: { oil: oil.gross ?? oil.final, lacquer: lacquer.gross ?? lacquer.final } },
+    { id: 'discount', label: 'Итого со скидкой', available: quote.hasDiscount,
+      price: { oil: oil.final, lacquer: lacquer.final } },
+    { id: 'individual', label: 'К оплате физлицом', method: 'Наличными или переводом',
+      price: { oil: covered(oil.final, 4), lacquer: covered(lacquer.final, 4) } },
+    { id: 'business', label: 'К оплате организацией / ИП', method: 'Оплата по счёту',
+      price: { oil: covered(oil.final, 6), lacquer: covered(lacquer.final, 6) } },
+  ];
+}
+
+export function quoteTotalRows(quote) {
+  const options = quoteTotalOptions(quote);
+  const selected = options.filter(({ id, available }) => available !== false && quote.selectedTotals?.includes(id));
+  if (!selected.length) selected.push(options[quote.hasDiscount ? 1 : 0]);
+  const adjusted = selected.some(({ id }) => id !== 'base');
+  const { oil, lacquer } = quote.price;
+  const discount = quote.hasDiscount && adjusted ? [{
+    id: 'saving', label: 'Скидка', price: { oil: -oil.discount, lacquer: -lacquer.discount },
+  }] : [];
+  const base = selected.find(({ id }) => id === 'base');
+  return [...(base ? [base] : []), ...discount, ...selected.filter(({ id }) => id !== 'base')];
+}
+
+export function quoteText(quote, currency, withTotal = true, omitTotalId = null) {
+  const prices = ({ oil, lacquer }) => `масло-воск ${fmtPrice(oil, currency)} · лак ${fmtPrice(lacquer, currency)}`;
+  const lines = quote.rows.map(({ name, qty, price }) =>
+    `${name}${qty !== 1 ? ` (${fmtNum(qty)} шт.)` : ''} — ${prices(price)}`);
+  for (const { id, label, method, price } of quoteTotalRows(quote)) {
+    if (id !== omitTotalId && (withTotal || id === 'saving' || method)) {
+      lines.push(`${label}${method ? ` (${method.toLowerCase()})` : ''} — ${prices(price)}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 // ── Себестоимость и нормочас ────────────────────────────────────
